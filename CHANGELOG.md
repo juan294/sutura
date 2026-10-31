@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- FORCED BY THE SPONSOR'S MODEL DEPRECATION: Nebius removes `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` and `nvidia/nemotron-3-super-120b-a12b` from Token Factory Serverless on 2026-11-09 and does not reroute requests ([notice](https://docs.tokenfactory.nebius.com/model-deprecations-november-2026)). The Nano tier now defaults to `nvidia/Nemotron-3_5-Lightning` and the verified Super tier is `nvidia/Nemotron-3.5-Super-VL`, the replacements Nebius names. Catalog prices are unchanged (checked 2026-10-31). Ultra is unchanged.
+- Provider contract `sutura-super-repair-v7`: same request shape, new Super model. The live canary passed on 2026-10-31 (finish `stop`, 393 input and 28 output tokens, no reasoning tokens); the raw exchange is in `packages/core/src/llm/__fixtures__/super-vl-canary-2026-10-31/`.
+- Classification on the new Nano model keeps reasoning on with a 16,384-token cap. Lightning used 1,498 to 5,876 reasoning tokens on 20 real fleet logs, so the old 2,048-token cap returned no content; with thinking disabled it wrote malformed JSON for one of the 20. With the new cap it classified 20 of 20 (2026-10-31, USD 0.030 in total).
+- Recorded replay still accepts the retired model contracts that its bundles used, with their recorded request shape. Live clients reject them.
+
 ## [0.5.2] - 2026-11-05
 
 ### Fixed

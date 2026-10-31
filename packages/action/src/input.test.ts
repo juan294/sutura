@@ -76,7 +76,7 @@ describe('mapActionInputs', () => {
       'typesafe-api-key': 'typesafe_test',
       'triage-n': '7',
       'model-nano': 'nano-override',
-      'model-super': 'nvidia/nemotron-3-super-120b-a12b',
+      'model-super': 'nvidia/Nemotron-3.5-Super-VL',
       'model-ultra': 'ultra-override',
       'routing-profile': 'production-baseline-v1',
     };
@@ -106,7 +106,7 @@ describe('mapActionInputs', () => {
       SUTURA_SEARCH_MAX_DEPTH: '4',
       SUTURA_SEARCH_MAX_TOTAL_BRANCHES: '12',
       SUTURA_MODEL_NANO: 'nano-override',
-      SUTURA_MODEL_SUPER: 'nvidia/nemotron-3-super-120b-a12b',
+      SUTURA_MODEL_SUPER: 'nvidia/Nemotron-3.5-Super-VL',
       SUTURA_MODEL_ULTRA: 'ultra-override',
     });
     expect(Object.values(config.environment)).not.toContain('ghs_test');

@@ -1,3 +1,4 @@
+import { RETIRED_VERIFIED_MODELS } from '../config.js';
 import { BudgetExceededError } from '../engine/repair-budget.js';
 import type { Diagnosis, FailureClass } from '../domain.js';
 import { extractJson } from '../llm/json.js';
@@ -16,6 +17,9 @@ const LOG_BOUNDS = { maxLines: 200, maxCharacters: 20_000, maxBytes: 20_000 };
 const EXCERPT_BOUNDS = { ...LOG_BOUNDS, maxLines: 20 };
 
 export type DiagnosisLlm = TierLlm<'nano'>;
+
+/** Output cap for the current Nano model, reasoning included. */
+export const CLASSIFICATION_MAX_TOKENS = 16_384;
 
 export type MechanicalDiagnosis = Omit<Diagnosis, 'grounding'>;
 
@@ -236,8 +240,13 @@ export async function classify(
     { role: 'system' as const, content: PUBLIC_TAXONOMY_PROMPT },
     { role: 'user' as const, content: boundedLog },
   ]);
+  // nvidia/Nemotron-3_5-Lightning reasons before it answers. On 20 real fleet logs (2026-10-31) it
+  // used 1,498-5,876 reasoning tokens, so a 2,048-token cap returned no content. With thinking
+  // disabled it wrote malformed JSON for one of the 20, so it keeps thinking with room to finish.
+  // Retired Nano contracts keep their recorded request shape so their bundles still replay exactly.
+  const recordedNano = (RETIRED_VERIFIED_MODELS.nano as readonly string[]).includes(llm.modelId?.('nano') ?? '');
   const options = {
-    maxTokens: 2_048,
+    maxTokens: recordedNano ? 2_048 : CLASSIFICATION_MAX_TOKENS,
     temperature: 0,
     responseFormat: { type: 'json_object' as const },
     routing: {

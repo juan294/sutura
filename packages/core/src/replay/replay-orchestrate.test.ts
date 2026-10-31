@@ -57,7 +57,8 @@ function capturedSuperRequestBodies(bundle: ReplayBundle): Array<Record<string, 
   return bundle.http.flatMap(({ boundary, request }) => {
     if (boundary !== 'nebius') return [];
     const body = JSON.parse(decodedRecordedBody(request.body)) as Record<string, unknown>;
-    return body.model === DEFAULT_MODELS.super ? [body] : [];
+    // Recorded runs used the Super model of their own date, which may since have been retired.
+    return body.model === bundle.configuration.models.super ? [body] : [];
   });
 }
 
@@ -226,7 +227,7 @@ describe('replayBundle', () => {
     expect(report.match(/^\| search-/gmu)).toHaveLength(7);
     expect(recordedProviderRequestIncludes(bundle, 'invalid: Repair proposal must be valid JSON'))
       .toBe(true);
-    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v6');
+    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v7');
     expect(capturedSuperRequestBodies(bundle).map(({ chat_template_kwargs }) => chat_template_kwargs))
       .toEqual(Array.from({ length: 7 }, () => ({ enable_thinking: false })));
 
@@ -254,7 +255,7 @@ describe('replayBundle', () => {
       bundle,
       'sandbox: Automatic trusted test did not produce valid evidence',
     )).toBe(true);
-    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v6');
+    expect(SUPER_REPAIR_PROVIDER_CONTRACT_VERSION).toBe('sutura-super-repair-v7');
     expect(capturedSuperRequestBodies(bundle).map(({ chat_template_kwargs }) => chat_template_kwargs))
       .toEqual(Array.from({ length: 6 }, () => ({ enable_thinking: false })));
 
