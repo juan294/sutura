@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: steps.window.outputs.active == 'true'
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - name: Collect anonymous access evidence
         if: steps.window.outputs.active == 'true'
         run: node scripts/judging-access-collect.mjs docs/demo/judging-access-manifest.json judging-access-report
