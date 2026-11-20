@@ -29,6 +29,10 @@ Hosted image state (VERIFIED from `actions/runner-images` releases and issue #14
 5. The reviewed draft is `captalo-ci/.github/workflows/ci.yml` with `captalo-ci/.github/actionlint.yaml` in this Sutura session's scratchpad. `actionlint` passes with that configuration, which declares the preview label that actionlint does not know.
 6. Defer the Sutura repair monitor and branch protection, as for Retrofit. Each needs its own owner authorization.
 
+## Requalification result
+
+Xcode 27.3 beta 1 (`27C5020n`) was installed locally at `/Applications/Xcode_27.3_beta.app` on 2026-11-20. The first gate run on Captalo `99188c6`, in a fresh worktree, passed 13 of 15 checks. The app builds passed, so the FluidAudio patch compiles on the 27.3 SDK. `speech-test-debug` and `speech-test-release` failed with `bundleInvalid`: the speech targets depended only on `vendor`, so in a fresh checkout they ran before `make prepare` fetched `.local/models`. A hosted runner with a cache miss would fail in the same way. Captalo fixed this in `82780e3` on `fix/speech-tests-need-models` (the speech targets now depend on `prepare`, decision D38). Sutura verified the commit diff and the failure lines in the log. The rerun from a worktree without `.local` is pending.
+
 ## Consequences
 
 - Owner-only checks stay local: signed install, Accessibility and Screen Recording grants, real audio output, Rex capture and listening verdicts.
