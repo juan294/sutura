@@ -1,6 +1,6 @@
 # Captalo CI installation under Sutura routing
 
-Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `41cda5e`); first run on the pinned Xcode 27.2 in progress.
+Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); run on the pinned Xcode 27.2 in progress after one harness fix.
 
 ## Request
 
@@ -38,6 +38,14 @@ Xcode 27.3 beta 1 (`27C5020n`) was installed locally at `/Applications/Xcode_27.
 The statement above that the `xcode-27` image ships only Xcode 27.3 beta is wrong. It came from the image release notes, which list only changes. The full image readmes at tags `xcode-27-arm64/20261104.0337` and `xcode-27-arm64/20261119.0378` (VERIFIED) both ship Xcode 27.0 (`27A266a`), 27.1 (`27A9275`, default) and 27.2 (`27B52`, `/Applications/Xcode_27.2.app`), plus xcbeautify 3.2.1. Only `20261119.0378` adds 27.3 beta. The owner authorized the push of Captalo `develop` `e709836`, and Sutura pushed it. Run [44701327882](https://github.com/juan294/captalo/actions/runs/44701327882) received image `20261104.0337` and failed at the Toolchain step with `xcrun: error: missing DEVELOPER_DIR path: /Applications/Xcode_27.3.app/Contents/Developer`. The workflow must pin a released Xcode that every image version in rotation ships: 27.2. Decision 2 and the image-moves consequence below are superseded on this point.
 
 Xcode 27.2 (`27B52`) was installed locally at `/Applications/Xcode_27.2.app`, the runner path. Sutura changed only `DEVELOPER_DIR` in Captalo `cef50cd`. `make verify` passed 15 of 15 on that commit in a fresh worktree (receipt `passed: true`, tree identity `37b7abf6…`, copied to Captalo `.rpi/local/verification-xcode272-cef50cd.json`). The Strix scan passed with no findings. The commit is merged as Captalo `develop` `41cda5e`, whose tree is identical to `cef50cd`. The owner authorized the push in the Captalo session, which pushed `e709836..41cda5e` after a Strix scan with exit 0. Run [44721202345](https://github.com/juan294/captalo/actions/runs/44721202345) runs on `41cda5e`; its Toolchain step passed (VERIFIED by `gh run view` while the run was in progress).
+
+## First full hosted run and test-harness fix (2026-11-20)
+
+Run [44721202345](https://github.com/juan294/captalo/actions/runs/44721202345) on `41cda5e` (Xcode 27.2) failed in one job, `Gate (unsigned)` (VERIFIED by `gh run view`; the `maxQueuedSeconds: 0` lines are in the failed log). Per the Captalo session (INFERRED from its report, not re-read by Sutura): whitespace, test-core, test-speech, both unsigned builds, shell-audit, bundle-check and offline-test passed; `completeness-test` failed with "device change: expected exactly one replayed (audible) unit" and "paced queue bound: maxQueuedSeconds 0 not in (0, 105.0]"; ocr-probe, log-audit and script-test were skipped. The Captalo session verified the cause: the simulated paced probe sink plays at 20x real time, and the runner synthesizes about 3.3x slower than the owner's Mac (long fixture 134350 ms against 41227 ms), so the queue never filled. This is a timing assumption in the Captalo test harness. It is not a routing, workflow or toolchain failure, and `ci.yml` is unchanged.
+
+Captalo fixed it in `cc9af96`, merged as `5701b5b` (notes D39): the paced `ProbeSink` starts its clock after lookahead + 1 buffers are scheduled and plays what it holds after 30 s without a new buffer. Local `make verify` passed 15 of 15 (per the Captalo session). The same push carries the `AGENTS.md` change to Xcode 27.2 (`7360c17`). The owner approved the push in the Captalo session. The Strix scan exited 0 with no findings, using the `claude-fallback` backup engine because the ChatGPT engine refused the scan. The push moved `41cda5e..5701b5b`.
+
+Run [44737348486](https://github.com/juan294/captalo/actions/runs/44737348486) on `5701b5b` was `in_progress` when Sutura last read it (VERIFIED by `gh run view`). It is the first hosted run of ocr-probe, log-audit and script-test. The Captalo session watches it read-only and will not rerun or push again. Result: pending.
 
 ## Consequences
 
