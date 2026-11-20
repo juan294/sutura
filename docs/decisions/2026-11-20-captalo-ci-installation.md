@@ -1,6 +1,6 @@
 # Captalo CI installation under Sutura routing
 
-Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); run on the pinned Xcode 27.2 in progress after one harness fix.
+Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); hosted gate passes 13 checks and fails at `ocr-probe`; owner decision pending.
 
 ## Request
 
@@ -45,7 +45,11 @@ Run [44721202345](https://github.com/juan294/captalo/actions/runs/44721202345) o
 
 Captalo fixed it in `cc9af96`, merged as `5701b5b` (notes D39): the paced `ProbeSink` starts its clock after lookahead + 1 buffers are scheduled and plays what it holds after 30 s without a new buffer. Local `make verify` passed 15 of 15 (per the Captalo session). The same push carries the `AGENTS.md` change to Xcode 27.2 (`7360c17`). The owner approved the push in the Captalo session. The Strix scan exited 0 with no findings, using the `claude-fallback` backup engine because the ChatGPT engine refused the scan. The push moved `41cda5e..5701b5b`.
 
-Run [44737348486](https://github.com/juan294/captalo/actions/runs/44737348486) on `5701b5b` was `in_progress` when Sutura last read it (VERIFIED by `gh run view`). It is the first hosted run of ocr-probe, log-audit and script-test. The Captalo session watches it read-only and will not rerun or push again. Result: pending.
+Run [44737348486](https://github.com/juan294/captalo/actions/runs/44737348486) on `5701b5b` failed at `make ocr-probe` (VERIFIED by `gh run view`: steps through `completeness-test` succeeded, `ocr-probe` failed, `log-audit` and `script-test` skipped). `completeness-test` is green on the hosted runner, so the D39 fix works. The log shows the Release probe building and then ending in `captalo-ocr-probe: unknownError`. Per the Captalo session (INFERRED from its report), no fixture printed a result line, so the first Vision `RecognizeDocumentsRequest().perform(on:)` call failed; the same check passes locally (15 of 15 on the same tree). The cause is NOT proven. A plausible cause is that macOS 26 document recognition is unavailable in the hosted VM (for example no Neural Engine), which would be an environment limit and not a Captalo code defect.
+
+`log-audit` and `script-test` have no hosted result yet, because the job stops at the first failing step (`ci.yml` has no `if: always()` on them). Their hosted behavior is unknown.
+
+Open decision (owner): (a) run `ocr-probe` locally only, like `rpi-installation`, leaving 13 hosted checks; (b) let `log-audit` and `script-test` run after an earlier failure; (c) both. No workflow change is made yet.
 
 ## Consequences
 
