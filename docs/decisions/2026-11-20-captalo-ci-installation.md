@@ -37,6 +37,8 @@ Xcode 27.3 beta 1 (`27C5020n`) was installed locally at `/Applications/Xcode_27.
 
 The statement above that the `xcode-27` image ships only Xcode 27.3 beta is wrong. It came from the image release notes, which list only changes. The full image readmes at tags `xcode-27-arm64/20261104.0337` and `xcode-27-arm64/20261119.0378` (VERIFIED) both ship Xcode 27.0 (`27A266a`), 27.1 (`27A9275`, default) and 27.2 (`27B52`, `/Applications/Xcode_27.2.app`), plus xcbeautify 3.2.1. Only `20261119.0378` adds 27.3 beta. The owner authorized the push of Captalo `develop` `e709836`, and Sutura pushed it. Run [44701327882](https://github.com/juan294/captalo/actions/runs/44701327882) received image `20261104.0337` and failed at the Toolchain step with `xcrun: error: missing DEVELOPER_DIR path: /Applications/Xcode_27.3.app/Contents/Developer`. The workflow must pin a released Xcode that every image version in rotation ships: 27.2. Decision 2 and the image-moves consequence below are superseded on this point.
 
+Xcode 27.2 (`27B52`) was installed locally at `/Applications/Xcode_27.2.app`, the runner path. Sutura changed only `DEVELOPER_DIR` in Captalo `cef50cd`. `make verify` passed 15 of 15 on that commit in a fresh worktree (receipt `passed: true`, tree identity `37b7abf6…`, copied to Captalo `.rpi/local/verification-xcode272-cef50cd.json`). The Strix scan passed with no findings. The commit is merged locally as Captalo `develop` `41cda5e`, whose tree is identical to `cef50cd`. Its push needs owner authorization.
+
 ## Consequences
 
 - Owner-only checks stay local: signed install, Accessibility and Screen Recording grants, real audio output, Rex capture and listening verdicts.
