@@ -1,6 +1,6 @@
 # Captalo CI installation under Sutura routing
 
-Date: 2026-11-20. Status: decided by Sutura CI-routing review; installation is blocked on a local toolchain requalification; the push needs owner authorization.
+Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `41cda5e`); first run on the pinned Xcode 27.2 in progress.
 
 ## Request
 
@@ -17,13 +17,13 @@ State read on 2026-11-20 (VERIFIED by `git ls-remote`, `gh api` and source reads
 Hosted image state (VERIFIED from `actions/runner-images` releases and issue #14404 on 2026-11-20):
 
 - `macos-26` ships Xcode 26.x only. It cannot build the patched FluidAudio.
-- `xcode-27` (preview, issue #14404 still open) runs macOS 27.2. Image `20261119.0378` ships one Xcode: 27.3 beta, build `27C5020n`, macOS 27.3 SDK, at `/Applications/Xcode_27.3.app`. Xcode 27.0 beta 3 is no longer on the image.
+- `xcode-27` (preview, issue #14404 still open) runs macOS 27.2. Image `20261119.0378` ships one Xcode (WRONG, see the correction below): 27.3 beta, build `27C5020n`, macOS 27.3 SDK, at `/Applications/Xcode_27.3.app`. Xcode 27.0 beta 3 is no longer on the image.
 - GitHub documents standard hosted runners, macOS included, as free on public repositories; larger runners (`-xlarge`, `-large`) are always billed. Whether the `xcode-27` preview label is billed as a standard runner is INFERRED from its size class, not confirmed on a pricing page.
 
 ## Decision
 
 1. Install a standard `CI` workflow, as for Retrofit ([Retrofit decision](2026-11-19-retrofit-ci-installation.md)). Routing v2 does not apply: Captalo has no cadence policy. Every push and pull request to `develop` or `main` runs the gate; a newer run cancels an older run for the same ref.
-2. Run one sequential job on `runs-on: xcode-27` with `DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer`. Never use `xcode-27-xlarge`. The job runs 14 policy checks in policy order; `rpi-installation` stays local. It uses unsigned builds only and needs no secrets.
+2. Run one sequential job on `runs-on: xcode-27` with `DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer` (superseded: the workflow pins `/Applications/Xcode_27.2.app`, see the correction below). Never use `xcode-27-xlarge`. The job runs 14 policy checks in policy order; `rpi-installation` stays local. It uses unsigned builds only and needs no secrets.
 3. Cache `.local/models` with a key from the hash of `Models.manifest.json`. The 95.3 MB download then runs only when the manifest changes; the hash verification in `Scripts/fetch-models` still runs on every build.
 4. Do not install until the local gate passes on the hosted toolchain. Captalo forbids hosted experimentation, and the hosted Xcode (27.3 beta `27C5020n`) differs from the local one (27.0 beta 3 `27A5218g`). The patch targets 27.0 beta 3 SDK API, which can change between betas. Requalify with `DEVELOPER_DIR=<Xcode 27.3 beta>/Contents/Developer make verify`. If it passes, the Captalo session commits the workflow. If it fails, Captalo repairs the source or patch first.
 5. The reviewed draft is `captalo-ci/.github/workflows/ci.yml` with `captalo-ci/.github/actionlint.yaml` in this Sutura session's scratchpad. `actionlint` passes with that configuration, which declares the preview label that actionlint does not know.
@@ -37,12 +37,12 @@ Xcode 27.3 beta 1 (`27C5020n`) was installed locally at `/Applications/Xcode_27.
 
 The statement above that the `xcode-27` image ships only Xcode 27.3 beta is wrong. It came from the image release notes, which list only changes. The full image readmes at tags `xcode-27-arm64/20261104.0337` and `xcode-27-arm64/20261119.0378` (VERIFIED) both ship Xcode 27.0 (`27A266a`), 27.1 (`27A9275`, default) and 27.2 (`27B52`, `/Applications/Xcode_27.2.app`), plus xcbeautify 3.2.1. Only `20261119.0378` adds 27.3 beta. The owner authorized the push of Captalo `develop` `e709836`, and Sutura pushed it. Run [44701327882](https://github.com/juan294/captalo/actions/runs/44701327882) received image `20261104.0337` and failed at the Toolchain step with `xcrun: error: missing DEVELOPER_DIR path: /Applications/Xcode_27.3.app/Contents/Developer`. The workflow must pin a released Xcode that every image version in rotation ships: 27.2. Decision 2 and the image-moves consequence below are superseded on this point.
 
-Xcode 27.2 (`27B52`) was installed locally at `/Applications/Xcode_27.2.app`, the runner path. Sutura changed only `DEVELOPER_DIR` in Captalo `cef50cd`. `make verify` passed 15 of 15 on that commit in a fresh worktree (receipt `passed: true`, tree identity `37b7abf6…`, copied to Captalo `.rpi/local/verification-xcode272-cef50cd.json`). The Strix scan passed with no findings. The commit is merged locally as Captalo `develop` `41cda5e`, whose tree is identical to `cef50cd`. Its push needs owner authorization.
+Xcode 27.2 (`27B52`) was installed locally at `/Applications/Xcode_27.2.app`, the runner path. Sutura changed only `DEVELOPER_DIR` in Captalo `cef50cd`. `make verify` passed 15 of 15 on that commit in a fresh worktree (receipt `passed: true`, tree identity `37b7abf6…`, copied to Captalo `.rpi/local/verification-xcode272-cef50cd.json`). The Strix scan passed with no findings. The commit is merged as Captalo `develop` `41cda5e`, whose tree is identical to `cef50cd`. The owner authorized the push in the Captalo session, which pushed `e709836..41cda5e` after a Strix scan with exit 0. Run [44721202345](https://github.com/juan294/captalo/actions/runs/44721202345) runs on `41cda5e`; its Toolchain step passed (VERIFIED by `gh run view` while the run was in progress).
 
 ## Consequences
 
 - Owner-only checks stay local: signed install, Accessibility and Screen Recording grants, real audio output, Rex capture and listening verdicts.
-- The image moves with Apple's betas. When GitHub replaces Xcode 27.3 beta, the `DEVELOPER_DIR` path breaks and the job fails at the toolchain step. The fix is a workflow path update plus a local requalification on the new build, reported to Sutura. That job failure is not a routing failure.
+- The image moves with Apple's releases. When GitHub removes Xcode 27.2 from the image, the `DEVELOPER_DIR` path breaks and the job fails at the toolchain step. The fix is a workflow path update to a released Xcode that every image version in rotation ships, plus a local requalification on that build, reported to Sutura. That job failure is not a routing failure.
 - Hosted-only risks, none run yet (INFERRED): the runner VM may not expose the Neural Engine, so `offline-test` and `completeness-test` may run Core ML on CPU and run slower; `sandbox-exec` in `offline-test` is assumed to work on the image; the preview label can queue.
 - macOS jobs share the account's standard macOS concurrency limit (5 jobs on Free, Pro and Team plans, per GitHub documentation).
 
