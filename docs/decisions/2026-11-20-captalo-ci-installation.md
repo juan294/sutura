@@ -1,6 +1,6 @@
 # Captalo CI installation under Sutura routing
 
-Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); hosted gate passes 13 checks and fails at `ocr-probe`; owner decision pending.
+Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); hosted gate passes 13 checks and fails at `ocr-probe`; fix committed locally (`f0eec26`), not pushed.
 
 ## Request
 
@@ -49,7 +49,7 @@ Run [44737348486](https://github.com/juan294/captalo/actions/runs/44737348486) o
 
 `log-audit` and `script-test` have no hosted result yet, because the job stops at the first failing step (`ci.yml` has no `if: always()` on them). Their hosted behavior is unknown.
 
-Open decision (owner): (a) run `ocr-probe` locally only, like `rpi-installation`, leaving 13 hosted checks; (b) let `log-audit` and `script-test` run after an earlier failure; (c) both. No workflow change is made yet.
+Decision (owner, relayed by the Captalo session as "tell sutura to do it"): run `ocr-probe` locally only and give `log-audit` and `script-test` a hosted result after an earlier failure. Sutura made the change in Captalo `6a36559`, merged locally as `f0eec26` (`develop` is two commits ahead of `origin/develop` `5701b5b`; nothing pushed). `ocr-probe` is removed from `ci.yml` and stays in `.rpi/policy.json` and local `make verify`. `log-audit` and `script-test` carry `if: ${{ !cancelled() }}`, so they run after an earlier failure and a failure above still fails the job. The `AGENTS.md` bullet now says 13 of the 15 checks run hosted and lists `ocr-probe` as local. `actionlint` (with the repository configuration) and `git diff --check` pass. `make verify` was not rerun: the commit changes only `ci.yml` and `AGENTS.md`. The hosted result of `log-audit` and `script-test` is still unknown until the next push. The push needs the owner's approval in the Captalo session and a Strix scan first.
 
 ## Consequences
 
