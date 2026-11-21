@@ -1,6 +1,6 @@
 # Retrofit CI installation under Sutura routing
 
-Date: 2026-11-19. Status: decided by Sutura CI-routing review; `CI` installed and live since Retrofit `develop` `777d2c5` (2026-11-19); repair monitor approved by the owner on 2026-11-21; App access and credentials in place, `sutura.yml` commit pending in Retrofit (see the last sections).
+Date: 2026-11-19. Status: decided by Sutura CI-routing review; `CI` installed and live since Retrofit `develop` `777d2c5` (2026-11-19). The repair monitor is NOT installed: the owner cancelled it on 2026-11-21 (see the last sections). Retrofit is not in `.sutura/fleet-dogfood-config.json` and is not to be added.
 
 ## Request
 
@@ -35,9 +35,9 @@ The Retrofit session pushed `777d2c5` to `develop` on 2026-11-19, and run [44585
 
 The two failures are runs [44878346461](https://github.com/juan294/retrofit/actions/runs/44878346461) (`develop` `b65dc64`) and [44878348270](https://github.com/juan294/retrofit/actions/runs/44878348270) (`main` `1085331`). Both fail one test in `Run pnpm test:e2e`: `e2e/phone-width.spec.ts:12`, "/bot fits a 390 px phone screen without sideways scrolling", with `expected: 0, received: 5` (VERIFIED from the failed log). The previous `develop` run on `fce5b59` passed. The range `fce5b59..b65dc64` adds the test (`36e43df`) and a phone-wrap UI fix (`8a6644c`). This is a Retrofit application defect, not a workflow or routing failure; Retrofit repairs it.
 
-## Repair monitor (owner decision, 2026-11-21)
+## Repair monitor (proposed 2026-11-21, cancelled the same day)
 
-The owner approved installing the Sutura repair monitor on Retrofit after the phone-width failure is fixed. Retrofit is a TypeScript and pnpm repository, which the Linux repair sandbox can reproduce. The installation has four parts:
+In the Sutura session the owner first approved installing the Sutura repair monitor on Retrofit after the phone-width failure was fixed. Retrofit is a TypeScript and pnpm repository, which the Linux repair sandbox can reproduce. The planned installation had four parts:
 
 1. Add `juan294/retrofit` to the Sutura GitHub App installation (repository setting change, approved).
 2. Set the Actions variables `SUTURA_APP_CLIENT_ID` and `CONTREE_PROJECT` and the secrets `SUTURA_APP_PRIVATE_KEY`, `NEBIUS_API_KEY` and `CONTREE_TOKEN`. The owner holds the values.
@@ -46,11 +46,18 @@ The owner approved installing the Sutura repair monitor on Retrofit after the ph
 
 Repair coverage (VERIFIED by reading `packages/core/src/incidents/workflow-assessment.ts:65` and `:84-85` against Retrofit `ci.yml`): the `Gate` job uses `ubuntu-latest`, Node 24 and only allow-listed actions, so Sutura can assess it for repair. The `Database` job uses `supabase/setup-cli@v3`, which is not on the allow-list, so Sutura marks it as unknown configuration and does not repair it.
 
-Progress on 2026-11-21: steps 1 and 2 are done. `juan294/retrofit` is in the Sutura Fleet Repair installation (`170481342`, 19 repositories after save, VERIFIED by reloading the settings page). The two variables are copied from termplex and match by hash. `NEBIUS_API_KEY` comes from the local Sutura `.env`. `CONTREE_TOKEN` comes from the local ConTree profile and is the same value as the Nebius key (equal SHA-256), as in the [ConTree activation record](../research/2026-08-27-contree-activation.md). No earlier App private key was on disk, so the owner approved a new App key (`2026-11-21`; the October key stays valid for the other repositories). It was set as `SUTURA_APP_PRIVATE_KEY`, then the downloaded file was deleted. A JWT signed with the new key minted a token scoped to `juan294/retrofit` with `actions: read`, `checks: write`, `contents: write` and `pull_requests: write` (HTTP 201; token not printed). Steps 3 and 4 wait for the Retrofit session.
+Progress on 2026-11-21 (all reversed later the same day, see the cancellation below): steps 1 and 2 were done. `juan294/retrofit` is in the Sutura Fleet Repair installation (`170481342`, 19 repositories after save, VERIFIED by reloading the settings page). The two variables are copied from termplex and match by hash. `NEBIUS_API_KEY` comes from the local Sutura `.env`. `CONTREE_TOKEN` comes from the local ConTree profile and is the same value as the Nebius key (equal SHA-256), as in the [ConTree activation record](../research/2026-08-27-contree-activation.md). No earlier App private key was on disk, so the owner approved a new App key (`2026-11-21`; the October key stays valid for the other repositories). It was set as `SUTURA_APP_PRIVATE_KEY`, then the downloaded file was deleted. A JWT signed with the new key minted a token scoped to `juan294/retrofit` with `actions: read`, `checks: write`, `contents: write` and `pull_requests: write` (HTTP 201; token not printed). Retrofit committed the monitor locally as `ee3e4fd` on `ci/sutura-monitor`; it was never pushed.
 
-Strix review (2026-11-21): the scan of Retrofit `2035d12` exited 2 on `sutura.yml`. HIGH: no fork or event guard in the job `if`. MEDIUM: an App token with `contents: write` and no branch protection. LOW: workflow-level `GITHUB_TOKEN` write scopes. The owner accepted all three and keeps the byte-identical fleet file. He is the only person who pushes or merges. The repair job runs only on a failed `CI` run, the pinned action refuses fork pull requests before it reads logs or calls the LLM (`orchestrate.ts:711`, `adapter.ts:286-287`), and repairs go to `sutura/fix-*` pull requests (`orchestrate.ts:297`, `adapter.ts:482`). No branch protection is planned.
+Strix review (2026-11-21): the scan of Retrofit `2035d12` exited 2 on `sutura.yml`. HIGH: no fork or event guard in the job `if`. MEDIUM: an App token with `contents: write` and no branch protection. LOW: workflow-level `GITHUB_TOKEN` write scopes. Sutura source facts (VERIFIED by source read): the repair job runs only on a failed `CI` run; the pinned action refuses fork pull requests before it reads logs or calls the LLM (`orchestrate.ts:711`, `adapter.ts:286-287`); repairs go to `sutura/fix-*` pull requests (`orchestrate.ts:297`, `adapter.ts:482`). In the Sutura session the owner declined a hardened variant and branch protection ("I'm done hardening for no reason my projects"). An earlier version of this record (`45091aa`) turned that into "the owner accepted all three findings and keeps the byte-identical fleet file". That was wrong: in the Retrofit session the owner declined to push the unguarded file twice.
 
-Install the monitor only after `develop` is green, so the first monitor run does not attempt a repair that Retrofit is already making.
+Cancellation (owner decision in the Retrofit session, about 17:40 UTC on 2026-11-21, relayed by that session): shown that no guarded version exists, the owner chose "Delete branch, remove access". Removal state, VERIFIED by Sutura at the time of this correction:
+
+- `juan294/retrofit` has no Actions variables or secrets (`gh api .../actions/variables` and `.../actions/secrets` return empty), and only the `CI` workflow is present.
+- Retrofit has only the `develop` and `main` branches on GitHub, and the local `ci/sutura-monitor` branch no longer exists.
+- The Sutura Fleet Repair installation `170481342` shows 18 repositories without `juan294/retrofit` (settings page reloaded).
+- The App key created on 2026-11-21 (`SHA256:YWNNjC7/CKmjkUDesgsGTyY1jynDVCg0N6VgjLGq5x8=`) is still listed on the App and is now unused. Its downloaded file was deleted. The October key (`SHA256:AZ1Tk6L…`) serves the other 18 repositories. Deleting the unused key needs the owner's confirmation.
+
+A monitor can return to Retrofit only as a new proposal with its own Strix run and owner decision.
 
 ## Ownership and authority
 
