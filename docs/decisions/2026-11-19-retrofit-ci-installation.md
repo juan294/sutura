@@ -48,7 +48,9 @@ Repair coverage (VERIFIED by reading `packages/core/src/incidents/workflow-asses
 
 Progress on 2026-11-21: steps 1 and 2 are done. `juan294/retrofit` is in the Sutura Fleet Repair installation (`170481342`, 19 repositories after save, VERIFIED by reloading the settings page). The two variables are copied from termplex and match by hash. `NEBIUS_API_KEY` comes from the local Sutura `.env`. `CONTREE_TOKEN` comes from the local ConTree profile and is the same value as the Nebius key (equal SHA-256), as in the [ConTree activation record](../research/2026-08-27-contree-activation.md). No earlier App private key was on disk, so the owner approved a new App key (`2026-11-21`; the October key stays valid for the other repositories). It was set as `SUTURA_APP_PRIVATE_KEY`, then the downloaded file was deleted. A JWT signed with the new key minted a token scoped to `juan294/retrofit` with `actions: read`, `checks: write`, `contents: write` and `pull_requests: write` (HTTP 201; token not printed). Steps 3 and 4 wait for the Retrofit session.
 
-Install the monitor only after `develop` is green, so the first monitor run does not attempt a repair that Retrofit is already making. Branch protection stays deferred.
+Strix review (2026-11-21): the scan of Retrofit `2035d12` exited 2 on `sutura.yml`. HIGH: no fork or event guard in the job `if`. MEDIUM: an App token with `contents: write` and no branch protection. LOW: workflow-level `GITHUB_TOKEN` write scopes. The owner accepted all three and keeps the byte-identical fleet file. He is the only person who pushes or merges. The repair job runs only on a failed `CI` run, the pinned action refuses fork pull requests before it reads logs or calls the LLM (`orchestrate.ts:711`, `adapter.ts:286-287`), and repairs go to `sutura/fix-*` pull requests (`orchestrate.ts:297`, `adapter.ts:482`). No branch protection is planned.
+
+Install the monitor only after `develop` is green, so the first monitor run does not attempt a repair that Retrofit is already making.
 
 ## Ownership and authority
 
