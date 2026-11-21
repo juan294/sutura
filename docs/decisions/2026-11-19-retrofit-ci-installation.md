@@ -1,6 +1,6 @@
 # Retrofit CI installation under Sutura routing
 
-Date: 2026-11-19. Status: decided by Sutura CI-routing review; `CI` installed and live since Retrofit `develop` `777d2c5` (2026-11-19); repair monitor approved by the owner on 2026-11-21 and pending credentials and the Retrofit commit (see the last sections).
+Date: 2026-11-19. Status: decided by Sutura CI-routing review; `CI` installed and live since Retrofit `develop` `777d2c5` (2026-11-19); repair monitor approved by the owner on 2026-11-21; App access and credentials in place, `sutura.yml` commit pending in Retrofit (see the last sections).
 
 ## Request
 
@@ -45,6 +45,8 @@ The owner approved installing the Sutura repair monitor on Retrofit after the ph
 4. Add `retrofit` to `.sutura/fleet-dogfood-config.json` with its activation evidence after the first monitor run. Sutura is under the publication lockdown until 2026-12-23, so this stays a local Sutura commit.
 
 Repair coverage (VERIFIED by reading `packages/core/src/incidents/workflow-assessment.ts:65` and `:84-85` against Retrofit `ci.yml`): the `Gate` job uses `ubuntu-latest`, Node 24 and only allow-listed actions, so Sutura can assess it for repair. The `Database` job uses `supabase/setup-cli@v3`, which is not on the allow-list, so Sutura marks it as unknown configuration and does not repair it.
+
+Progress on 2026-11-21: steps 1 and 2 are done. `juan294/retrofit` is in the Sutura Fleet Repair installation (`170481342`, 19 repositories after save, VERIFIED by reloading the settings page). The two variables are copied from termplex and match by hash. `NEBIUS_API_KEY` comes from the local Sutura `.env`. `CONTREE_TOKEN` comes from the local ConTree profile and is the same value as the Nebius key (equal SHA-256), as in the [ConTree activation record](../research/2026-08-27-contree-activation.md). No earlier App private key was on disk, so the owner approved a new App key (`2026-11-21`; the October key stays valid for the other repositories). It was set as `SUTURA_APP_PRIVATE_KEY`, then the downloaded file was deleted. A JWT signed with the new key minted a token scoped to `juan294/retrofit` with `actions: read`, `checks: write`, `contents: write` and `pull_requests: write` (HTTP 201; token not printed). Steps 3 and 4 wait for the Retrofit session.
 
 Install the monitor only after `develop` is green, so the first monitor run does not attempt a repair that Retrofit is already making. Branch protection stays deferred.
 
