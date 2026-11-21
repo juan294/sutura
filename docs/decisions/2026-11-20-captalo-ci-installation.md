@@ -1,6 +1,6 @@
 # Captalo CI installation under Sutura routing
 
-Date: 2026-11-20. Status: decided by Sutura CI-routing review; installed and pushed (Captalo `develop` `5701b5b`); hosted gate passes 13 checks and fails at `ocr-probe`; fix committed locally (`f0eec26`), not pushed.
+Date: 2026-11-20. Status: decided by Sutura CI-routing review; repair monitor not installed (owner decision, 2026-11-21); installed and pushed (Captalo `develop` `5701b5b`); hosted gate passes 13 checks and fails at `ocr-probe`; fix committed locally (`f0eec26`), not pushed.
 
 ## Request
 
@@ -57,6 +57,14 @@ Decision (owner, relayed by the Captalo session as "tell sutura to do it"): run 
 - The image moves with Apple's releases. When GitHub removes Xcode 27.2 from the image, the `DEVELOPER_DIR` path breaks and the job fails at the toolchain step. The fix is a workflow path update to a released Xcode that every image version in rotation ships, plus a local requalification on that build, reported to Sutura. That job failure is not a routing failure.
 - Hosted-only risks, none run yet (INFERRED): the runner VM may not expose the Neural Engine, so `offline-test` and `completeness-test` may run Core ML on CPU and run slower; `sandbox-exec` in `offline-test` is assumed to work on the image; the preview label can queue.
 - macOS jobs share the account's standard macOS concurrency limit (5 jobs on Free, Pro and Team plans, per GitHub documentation).
+
+## Repair monitor not installed (owner decision, 2026-11-21)
+
+The owner decided not to install the Sutura repair monitor on Captalo for now. On 2026-11-21 Captalo `develop` `f74063d` was green (run list VERIFIED by `gh run list`), and the repository had no `sutura.yml`, Actions variables or Actions secrets (VERIFIED by `gh api`). Captalo is not in `.sutura/fleet-dogfood-config.json`.
+
+Reason: Sutura reproduces failures only for Ubuntu jobs on Node or Python. `packages/core/src/incidents/workflow-assessment.ts:84-85` marks a `macos-` runner as needing native preparation and any runner label other than `ubuntu-latest`, `ubuntu-22.04` or `ubuntu-24.04` as unknown configuration (VERIFIED by source read). Captalo's single job runs on `xcode-27` with Xcode 27.2 and Swift packages, so a monitor run would stop before repair and spend provider calls without a useful result (INFERRED from the source; not run against Captalo).
+
+Reopen this decision if Sutura adds a macOS or Swift runtime.
 
 ## Ownership and authority
 

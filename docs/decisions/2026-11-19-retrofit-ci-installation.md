@@ -1,6 +1,6 @@
 # Retrofit CI installation under Sutura routing
 
-Date: 2026-11-19. Status: decided by Sutura CI-routing review; implementation pending in Retrofit; the push needs owner authorization.
+Date: 2026-11-19. Status: decided by Sutura CI-routing review; `CI` installed and live since Retrofit `develop` `777d2c5` (2026-11-19); repair monitor approved by the owner on 2026-11-21 and pending credentials and the Retrofit commit (see the last sections).
 
 ## Request
 
@@ -28,6 +28,25 @@ State read on 2026-11-19 (VERIFIED by `git ls-remote`, `gh repo view` and `gh ap
 - No Vercel project exists, so the push cannot create a Preview. `vercel.json` already disables Git deployments for `develop` and `sutura/*`.
 - Hosted-only risks, none run yet: `test:perf` thresholds on runners 3 to 5 times slower than the local machine; `test:e2e` with `retries: 0`; the `Database` job on Linux Docker. A failure there goes to Sutura with the run URL; repair the test or job, not the routing.
 - gh-glance shows Retrofit runs after the first push (INFERRED; not checked against gh-glance source).
+
+## Installation result (updated 2026-11-21)
+
+The Retrofit session pushed `777d2c5` to `develop` on 2026-11-19, and run [44585550096](https://github.com/juan294/retrofit/actions/runs/44585550096) passed. On 2026-11-21 the `CI` workflow was active and had 15 runs on `develop` and `main`: 13 passed and 2 failed (VERIFIED by `gh run list` and `gh api .../actions/workflows`). The repository still has no rulesets, Actions variables or Actions secrets (VERIFIED by `gh api`).
+
+The two failures are runs [44878346461](https://github.com/juan294/retrofit/actions/runs/44878346461) (`develop` `b65dc64`) and [44878348270](https://github.com/juan294/retrofit/actions/runs/44878348270) (`main` `1085331`). Both fail one test in `Run pnpm test:e2e`: `e2e/phone-width.spec.ts:12`, "/bot fits a 390 px phone screen without sideways scrolling", with `expected: 0, received: 5` (VERIFIED from the failed log). The previous `develop` run on `fce5b59` passed. The range `fce5b59..b65dc64` adds the test (`36e43df`) and a phone-wrap UI fix (`8a6644c`). This is a Retrofit application defect, not a workflow or routing failure; Retrofit repairs it.
+
+## Repair monitor (owner decision, 2026-11-21)
+
+The owner approved installing the Sutura repair monitor on Retrofit after the phone-width failure is fixed. Retrofit is a TypeScript and pnpm repository, which the Linux repair sandbox can reproduce. The installation has four parts:
+
+1. Add `juan294/retrofit` to the Sutura GitHub App installation (repository setting change, approved).
+2. Set the Actions variables `SUTURA_APP_CLIENT_ID` and `CONTREE_PROJECT` and the secrets `SUTURA_APP_PRIVATE_KEY`, `NEBIUS_API_KEY` and `CONTREE_TOKEN`. The owner holds the values.
+3. Retrofit commits `.github/workflows/sutura.yml`, byte-identical to the fleet monitor in `juan294/termplex` (pins `juan294/sutura@c953b4b947c7c3c7fffbbedbcd6d0f55daf16bf9`, v0.5.2), and pushes it after a green local gate and a Strix scan.
+4. Add `retrofit` to `.sutura/fleet-dogfood-config.json` with its activation evidence after the first monitor run. Sutura is under the publication lockdown until 2026-12-23, so this stays a local Sutura commit.
+
+Repair coverage (VERIFIED by reading `packages/core/src/incidents/workflow-assessment.ts:65` and `:84-85` against Retrofit `ci.yml`): the `Gate` job uses `ubuntu-latest`, Node 24 and only allow-listed actions, so Sutura can assess it for repair. The `Database` job uses `supabase/setup-cli@v3`, which is not on the allow-list, so Sutura marks it as unknown configuration and does not repair it.
+
+Install the monitor only after `develop` is green, so the first monitor run does not attempt a repair that Retrofit is already making. Branch protection stays deferred.
 
 ## Ownership and authority
 
