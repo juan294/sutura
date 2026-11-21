@@ -55,7 +55,7 @@ Cancellation (owner decision in the Retrofit session, about 17:40 UTC on 2026-11
 - `juan294/retrofit` has no Actions variables or secrets (`gh api .../actions/variables` and `.../actions/secrets` return empty), and only the `CI` workflow is present.
 - Retrofit has only the `develop` and `main` branches on GitHub, and the local `ci/sutura-monitor` branch no longer exists.
 - The Sutura Fleet Repair installation `170481342` shows 18 repositories without `juan294/retrofit` (settings page reloaded).
-- The App key created on 2026-11-21 (`SHA256:YWNNjC7/CKmjkUDesgsGTyY1jynDVCg0N6VgjLGq5x8=`) is still listed on the App and is now unused. Its downloaded file was deleted. The October key (`SHA256:AZ1Tk6L…`) serves the other 18 repositories. Deleting the unused key needs the owner's confirmation.
+- The App key created on 2026-11-21 (`SHA256:YWNNjC7/CKmjkUDesgsGTyY1jynDVCg0N6VgjLGq5x8=`) was deleted from the App with the owner's confirmation on 2026-11-21. After a reload the App lists one key, the October key (`SHA256:AZ1Tk6L…`), which serves the other 18 repositories.
 
 A monitor can return to Retrofit only as a new proposal with its own Strix run and owner decision.
 
