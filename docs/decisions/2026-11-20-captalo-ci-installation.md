@@ -89,3 +89,5 @@ Consequences:
 - Hosted-only failures on `develop` (image rotation removing Xcode 27.2, runner timing, `sandbox-exec`) are found only on a dispatch or a push to `main`. Dispatch before a beta to find them before release.
 - A Dependabot pull request, if one opens, gets no hosted `CI` run. Verify it locally before merging.
 - A push to `main` still runs the gate after the fact; it does not block the push.
+
+Result (2026-11-28): the Captalo session committed the change (`132721c`) and pushed it with the owner's authorization. Remote `develop` is `6caafef` (VERIFIED by `git ls-remote`). The pushed `ci.yml` is byte-identical to the Sutura draft (VERIFIED by `diff`). The only run on `6caafef` is CodeQL 46117346109, which passed; the push did not start a `CI` run (VERIFIED by `gh run list --commit`). Per the Captalo session: `make verify` passed 18 of 18 on `d739e9b`, and Strix found 0 issues.
