@@ -69,3 +69,23 @@ Reopen this decision if Sutura adds a macOS or Swift runtime.
 ## Ownership and authority
 
 Adding a standard workflow to a repository with no cadence policy is an ordinary workflow installation, not a routing change. Captalo owns its tree, the requalification and the commit. This decision does not authorize installing Xcode, a push, a repository setting change, the App installation, secrets or branch protection.
+
+## Trigger reduction (owner decision, 2026-11-28)
+
+Request (owner, relayed by the Captalo session `captalo-36`): stop running the hosted gate on every push to `develop`. The owner said Captalo has one user and is at an early stage, and approved cutting hosted runs that are not needed.
+
+Evidence (per the Captalo session, `gh api`, 2026-11-28; not re-measured by Sutura): in November `juan294/captalo` used 571 runner-minutes on 21 `CI` runs (30 to 44 min each), plus 149 min on 9 CodeQL push runs and 32 min on weekly CodeQL and setup. Latest green `CI`: run 46113157982 on `b4c5518`. Sutura VERIFIED with `gh` on 2026-11-28 that all 30 most recent `CI` runs came from `push` events and that the repository has no pull requests, Dependabot ones included. `.github/dependabot.yml` exists (weekly `github-actions` and `swift`).
+
+Decision:
+
+1. `on.push.branches` becomes `[main]`. The `pull_request` trigger is removed. `workflow_dispatch` is added so the Captalo session can run the gate on the exact `develop` commit before it cuts a beta. Each dispatch is a hosted action and needs owner authorization.
+2. The job, its checks, the runner, `DEVELOPER_DIR`, the cache and the concurrency group stay unchanged. CodeQL default setup stays unchanged (a repository setting; outside this decision).
+3. Local `make verify` on the exact commit stays the gate before every integration push to `develop`.
+
+This is a trigger change to a standard workflow in a repository with no cadence policy. It is not a routing v2 installation. The diff was drafted by Sutura and passes `actionlint` with the repository configuration. The Captalo session commits it, runs `make verify` and Strix, and pushes it with the owner's authorization.
+
+Consequences:
+
+- Hosted-only failures on `develop` (image rotation removing Xcode 27.2, runner timing, `sandbox-exec`) are found only on a dispatch or a push to `main`. Dispatch before a beta to find them before release.
+- A Dependabot pull request, if one opens, gets no hosted `CI` run. Verify it locally before merging.
+- A push to `main` still runs the gate after the fact; it does not block the push.
