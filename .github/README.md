@@ -5,6 +5,7 @@ Verified repairs for failed GitHub Actions runs.
 [![CI](https://github.com/juan294/sutura/actions/workflows/ci.yml/badge.svg?branch=develop&event=push)](https://github.com/juan294/sutura/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/sutura?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/sutura)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![CodeQL](https://github.com/juan294/sutura/actions/workflows/codeql.yml/badge.svg?branch=develop&event=schedule)](https://github.com/juan294/sutura/actions/workflows/codeql.yml)
 
 Sutura checks whether a CI failure is reproducible, tests candidate fixes in isolated environments, and rejects changes that weaken verification. A verified fix can become a pull request with evidence for a maintainer to review.
 
