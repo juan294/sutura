@@ -8,7 +8,7 @@ Verified repairs for failed GitHub Actions runs.
 
 Sutura checks whether a CI failure is reproducible, tests candidate fixes in isolated environments, and rejects changes that weaken verification. A verified fix can become a pull request with evidence for a maintainer to review.
 
-<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="360" /></a>
+<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="100%" /></a>
 
 ## Get started
 
