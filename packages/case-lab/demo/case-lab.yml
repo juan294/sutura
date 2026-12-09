@@ -37,7 +37,7 @@ env:
   # Must equal packages/case-lab/release.json actionSha and the literal in the Action step.
   SUTURA_ACTION_SHA: 1622be09c1a8f91d6a6d525997115fa3affcbcdb
   # A juan294/sutura commit that contains packages/case-lab. Updated by `case-lab verify-pin`.
-  SUTURA_CONTROLLER_SHA: e605f22c9957d4ad221ef7ed85878485e98a5f71
+  SUTURA_CONTROLLER_SHA: cbe0e33db1f8d845ff4ed7570a4e2ac7b49f6522
   CASE_LAB_DAILY_RUN_CAP: '24'
   RESULTS_BRANCH: case-lab-results
 
