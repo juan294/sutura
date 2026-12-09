@@ -1,7 +1,6 @@
 {
   "tag": "v0.5.2",
-  "reason": "Publish the v0.5.2 diagnostic fixes; retain the owner-approved Case Lab benchmark and deployment deferral with its original November 5 expiry. The hosted demo retains its labeled v0.4.1 evidence.",
-  "approvedBy": "Juan Gonzalez, repository owner; GitHub/npm publication and exact v0.5.2 deferral approved in the release conversation on 2026-11-05; original expiry preserved",
-  "expires": "2026-11-05T13:02:35Z",
-  "previousTag": "v0.5.1"
+  "reason": "Skip a separate v0.5.2 benchmark: v0.5.3 (Token Factory model replacement) follows within days and gets the release benchmark that binds the Case Lab. A v0.5.2 benchmark started on 2026-12-09 was stopped after two cases by owner decision. The hosted demo retains its labeled v0.4.1 evidence.",
+  "approvedBy": "Juan Gonzalez, repository owner; v0.5.2 Case Lab lag exception approved in the 2026-12-09 conversation that lifted the hackathon publication freeze",
+  "expires": "2026-12-22T20:00:00Z"
 }
