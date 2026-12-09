@@ -78,7 +78,12 @@ describe('renderResultBody', () => {
     expect(refusedHtml).toContain('Verdict: <strong>rejected</strong>');
     expect(refusedHtml).toContain('<h3>Failed audit checks</h3>');
     expect(refusedHtml).toContain(escapeHtml(refused.caseFile?.audit?.reasoning ?? 'missing'));
-    const mismatched = renderResultBody(byId('upstream-incident'), caseLabCase('upstream-incident'));
+    // Every case matches its expectation in the v0.5.3 catalog; force a recorded
+    // mismatch so the kept-failure path stays covered regardless of the catalog outcome.
+    const upstream = byId('upstream-incident');
+    const mismatchedResult: CaseLabResult = { ...upstream, outcome: 'gave-up', matchesExpectation: false };
+    expect(mismatchedResult.expectedOutcome).toBe('fixed');
+    const mismatched = renderResultBody(mismatchedResult, caseLabCase('upstream-incident'));
     expect(mismatched).toContain('Expected Fixed; this result does not match. The failure is kept in the record.');
   });
 

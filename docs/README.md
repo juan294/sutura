@@ -27,8 +27,8 @@
 
 ## Evidence and security
 
-- [Latest measured release benchmark](demo/sutura-v0.4.1-release-benchmark-evidence.md):
-  the v0.4.1 release commit, its complete 51-case denominator, and every
+- [Latest measured release benchmark](demo/sutura-v0.5.3-release-benchmark-evidence.md):
+  the v0.5.3 release commit, its complete 51-case denominator, and every
   retained failure.
 - [Development/validation measurement](demo/run-manifests/development-validation-v8-evidence.md):
   the earlier 80-case Stage 3 result on a separate corpus; the held-out split

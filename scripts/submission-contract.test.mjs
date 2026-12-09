@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const submissionUrl = new URL('docs/devpost/sutura-submission.md', root);
+const SUBMITTED_CASE_LAB_VERSION = '0.4.1';
 const videoUrl = new URL('docs/devpost/sutura-video-script.md', root);
 const feedbackUrl = new URL('docs/feedback/2026-10-sutura-nebius-feedback.md', root);
 const stage3EvidenceUrl = new URL(
@@ -46,10 +47,9 @@ function assertVersionConsistency(document, currentVersion) {
 }
 
 test('submission source carries the qualitative judge story and one architecture diagram', async () => {
-  const [submission, packageJson, publicRelease] = await Promise.all([
+  const [submission, packageJson] = await Promise.all([
     text(submissionUrl),
     text(new URL('package.json', root)).then(JSON.parse),
-    text(new URL('packages/case-lab/release.json', root)).then(JSON.parse),
   ]);
 
   assert.match(submission, /^# Sutura: Verified Self-Healing CI$/mu);
@@ -80,8 +80,9 @@ test('submission source carries the qualitative judge story and one architecture
   assert.equal(count(submission, /^```mermaid\n[\s\S]*?^```$/gmu), 1);
   assert.match(submission, /2026-08-26/u);
 
-  // Submission evidence describes the recorded public subject, independently of a newer local candidate.
-  assertVersionConsistency(submission, publicRelease.version);
+  // The hackathon submission closed on 2026-10-30 and judging ended on 2026-12-09. Its source keeps
+  // the submitted public subject; later Case Lab binds (v0.5.3 onward) do not rewrite it.
+  assertVersionConsistency(submission, SUBMITTED_CASE_LAB_VERSION);
   assert.match(submission, /Recorded public release evidence/iu);
 });
 

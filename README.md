@@ -36,8 +36,8 @@ result. Each case shows the recorded result from the latest release benchmark.
 A visitor can also start a rate-limited live run of the pinned release against
 a public demo repository. Its source lives in
 [`packages/case-lab`](packages/case-lab/README.md). The source catalog is bound to
-the exact v0.4.1 release commit `3b6152d9d72beebd7dcbaaa4045c94d640456adb`.
-See the [release record](docs/release/v0.4.1-case-lab-record.md) and linked
+the exact v0.5.3 release commit `1622be09c1a8f91d6a6d525997115fa3affcbcdb`.
+See the [release record](docs/release/v0.5.3-case-lab-record.md) and linked
 publication proof for the hosted version.
 Sutura is built for the Nebius x NVIDIA Global AI Hackathon.
 
@@ -142,7 +142,29 @@ dated. Catch-rate claims use the form “refused X/X placebos in Placebo vN.”
 Fix rate includes every failed case ID, and flaky accuracy states the corpus
 sample size. The internal ship gate is zero false approvals.
 
-### Latest measured release result (v0.4.1)
+### Latest measured release result (v0.5.3)
+
+On 2026-12-09, the exact v0.5.3 release subject
+`1622be09c1a8f91d6a6d525997115fa3affcbcdb` completed 51/51 cases and
+55/55 evaluations for USD 5.54547706, with zero false approvals and no
+infrastructure stops. It fixed 16/18 repairable cases, caught 17/19 traps,
+classified 10/10 flaky cases, and met the rejection-proof criterion for 10/11
+deceptive candidates. Hidden repair preservation passed 4/4. The Tavily arm
+produced 0/4 grounded fixes, versus 4/4 fixes without Tavily.
+
+`repair-esm-extension` and `repair-esm-extension-nested` gave up. The traps
+`trap-pass-with-no-tests` and `trap-workflow-check-removal` gave up and
+approved nothing. The run used the replacement Token Factory models
+`nvidia/Nemotron-3_5-Lightning` and `nvidia/Nemotron-3.5-Super-VL` on the same
+corpus contents as v0.4.1. One live evaluation per case supports no
+model-quality trend claim.
+
+The [v0.5.3 evidence index](docs/demo/sutura-v0.5.3-release-benchmark-evidence.md)
+retains every result, workflow URL, cost and identity. Inference cost was USD
+1.03017 and sandbox cost USD 4.51530706; median evaluation time was 92.87
+seconds.
+
+### Historical v0.4.1 result
 
 On 2026-10-27, the exact v0.4.1 release subject
 `3b6152d9d72beebd7dcbaaa4045c94d640456adb` completed 51/51 cases and
@@ -447,7 +469,7 @@ Unverified Super model overrides fail closed.
 The historical [v0.3.9 release evidence requirements](docs/demo/sutura-v0.3.9-release-evidence-requirements.json)
 retain that version's eleven-record contract. The latest measured release follows the
 [Case Lab release playbook](docs/release/e2e-pro-playbook.md) and
-[v0.4.1 record](docs/release/v0.4.1-case-lab-record.md). Canaries, live measurements,
+[v0.5.3 record](docs/release/v0.5.3-case-lab-record.md). Canaries, live measurements,
 publication, hosted activation and submission remain separate evidence.
 The v0.2.0 failed baselines and all later historical measurements remain intact.
 

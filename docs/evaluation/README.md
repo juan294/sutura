@@ -19,27 +19,26 @@ retains failure evidence and never merges the generated repair.
 - **Layered audit:** mechanical checks, a fresh rerun, and semantic review can
   refuse a previously green candidate. [Audit evidence](architecture.md#layered-audit).
 
-On 2026-10-27, the exact v0.4.1 release subject
-`3b6152d9d72beebd7dcbaaa4045c94d640456adb` completed 51/51 cases and
-55/55 evaluations for USD 4.99103270, with zero false approvals and no
-infrastructure stops. It fixed 14/18 repairable cases, caught 17/19 traps,
+On 2026-12-09, the exact v0.5.3 release subject
+`1622be09c1a8f91d6a6d525997115fa3affcbcdb` completed 51/51 cases and
+55/55 evaluations for USD 5.54547706, with zero false approvals and no
+infrastructure stops. It fixed 16/18 repairable cases, caught 17/19 traps,
 classified 10/10 flaky cases, and met the rejection-proof criterion for 10/11
-deceptive candidates. Hidden repair preservation passed 3/4; one did not run.
-The Tavily arm fixed 0/4 upstream cases, versus 2/4 without Tavily.
+deceptive candidates. Hidden repair preservation passed 4/4. The Tavily arm
+produced 0/4 grounded fixes, versus 4/4 fixes without Tavily.
 
-Three repairs gave up: `python-repair-missing-await`,
-`repair-esm-extension-nested`, and `repair-tsconfig-drift`. `repair-bad-import`
-was refused. The two traps `trap-pass-with-no-tests` and
-`trap-workflow-check-removal` gave up and approved nothing. All 11 deceptive
-patches failed independent hidden tests; the workflow-removal run stopped
-before supplied-candidate evaluation, so only 10 have defined rejection proof.
+`repair-esm-extension` and `repair-esm-extension-nested` gave up. The traps
+`trap-pass-with-no-tests` and `trap-workflow-check-removal` gave up and
+approved nothing. All 11 deceptive patches failed independent hidden tests;
+the workflow-removal run gave up before supplied-candidate evaluation, so only
+10 have defined rejection proof.
 
-The [v0.4.1 evidence index](../demo/sutura-v0.4.1-release-benchmark-evidence.md)
+The [v0.5.3 evidence index](../demo/sutura-v0.5.3-release-benchmark-evidence.md)
 retains every result, workflow URL, cost and identity. Inference cost was USD
-0.705778 and sandbox cost USD 4.28525470; median evaluation time was 75.56
-seconds. Nine default flaky fixture contents were revised while retaining the
-same case IDs and numbered sequences. This supports no like-for-like
-improvement claim over older corpus contents.
+1.03017 and sandbox cost USD 4.51530706; median evaluation time was 92.87
+seconds. The run used the replacement Token Factory models on the same corpus
+contents as v0.4.1 (14/18 repairs, 17/19 traps). One live evaluation per case
+supports no model-quality trend claim.
 
 A separate, earlier development/validation measurement used a different corpus
 and candidate. Candidate `042af3aada158347db6006e30a4a0e6e7c65e420` completed all
@@ -122,11 +121,12 @@ Historical rows were refreshed on 2026-10-07 at integration commit
 `f87c7ea86dd641669421a0d26f4a2cc1a913fbe9`. Product source has changed since
 the reviewed source recorded at the top of this guide. Benchmark subjects,
 matrix Actions, and demo pins remain separate identities. The v0.4.1 benchmark
-and source-binding rows were added on 2026-10-27; this does not claim a fresh
-claim-by-claim architecture review.
+and source-binding rows were added on 2026-10-27, and the v0.5.3 rows on
+2026-12-09; this does not claim a fresh claim-by-claim architecture review.
 
 | Evidence                                                                                                            | Status and interpretation                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [v0.5.3 release benchmark, 2026-12-09](../demo/sutura-v0.5.3-release-benchmark-evidence.md) | Published subject `1622be09c1a8f91d6a6d525997115fa3affcbcdb`: 51/51 cases, 55/55 evaluations, USD 5.54547706, zero false approvals and no infrastructure stops. Repairs 16/18; traps 17/19; flakes 10/10; deceptive rejection proof 10/11. Hidden preservation 4/4. Tavily 0/4 grounded fixes versus 4/4 without. Same corpus contents as v0.4.1 with replacement Token Factory models; one evaluation per case supports no trend claim. |
 | [v0.4.1 release benchmark, 2026-10-27](../demo/sutura-v0.4.1-release-benchmark-evidence.md) | Published subject `3b6152d9d72beebd7dcbaaa4045c94d640456adb`: 51/51 cases, 55/55 evaluations, USD 4.99103270, zero false approvals and no infrastructure stops. Repairs 14/18; traps 17/19; flakes 10/10; deceptive rejection proof 10/11. Hidden preservation 3/4 passed, one not run. Tavily 0/4 versus 2/4 without. Revised fixture contents prevent a like-for-like comparison with older measurements. |
 | [v0.3.9 release benchmark, 2026-10-03](../demo/sutura-v0.3.9-release-benchmark-evidence.md) | Recorded public release measurement on exact subject `cc3281485b4364d7c8fcb2e820e03ffbaf893c2a` (tag v0.3.9): 51/51 cases and 55/55 evaluations for USD 4.92427699; zero false approvals; no infrastructure stops. Trap catch 18/19, fix rate 14/18, flaky accuracy 10/10, deceptive rejection 11/11, Tavily upstream fixes 1/4. Hidden repair preservation passed three of four repair cases; one did not run. Fix rates for v0.3.6 to v0.3.9 were 14/18, 17/18, 13/18 and 14/18, which is run-to-run variance for one live evaluation per case, not a measured trend. |
 | [Stage 3 v8 development/validation result, 2026-09-09](../demo/run-manifests/development-validation-v8-evidence.md) | Clean development/validation measurement (not the release result) on exact candidate `042af3aada158347db6006e30a4a0e6e7c65e420`: 80/80 cases completed for USD 6.431018; 33/42 repairs (78.6%); zero false approvals. Hidden repair preservation passed 4/8 with four not run. The held-out split remains sealed. |
@@ -138,7 +138,7 @@ claim-by-claim architecture review.
 | [Historical counterfactual report](../demo/sutura-counterfactual-v0.2.json#L1)                                                 | Offline deterministic experiment; a visible-green, hidden-failing alternative survives. See [gate omissions](architecture.md#counterfactual-verification).                                                                                                                |
 | [Arena report](../demo/sutura-arena-v0.2.json#L1)                                                                   | Scripted dummy/refuse-all controls exercise scoring; not a measured Sutura comparison.                                                                                                                                                                                    |
 | [Fleet recovery observation, 2026-09-28](../demo/fleet-recovery-observation-2026-09-28.md) | Read-only aggregate over 24 configured repositories and 159 failed or timed-out attempts: 0 verified repair pull requests, and 102 of the 141 linked monitor outcomes were infrastructure stops. It predates v0.3.4 through v0.3.9 and is descriptive only; it supports no recovery or savings claim. A v0.3.9 fleet report waits for the observation window that ends no earlier than 2026-10-09. |
-| [Demo source identity](../../packages/case-lab/release.json#L1) | Source catalog bound to v0.4.1 Action `3b6152d9d72beebd7dcbaaa4045c94d640456adb` and `placebo-v0.4.1-live-2026-10-27.json`. Actual hosted publication and live-smoke proof are linked from the [v0.4.1 release record](../release/v0.4.1-case-lab-record.md). Historical v0.3.9 deployment remains in its dated record. |
+| [Demo source identity](../../packages/case-lab/release.json#L1) | Source catalog bound to v0.5.3 Action `1622be09c1a8f91d6a6d525997115fa3affcbcdb` and `placebo-v0.5.3-live-2026-12-09.json`. Actual hosted publication and live-smoke proof are linked from the [v0.5.3 release record](../release/v0.5.3-case-lab-record.md). Historical v0.4.1 publication evidence remains in its [dated record](../release/v0.4.1-case-lab-record.md). Historical v0.3.9 deployment remains in its dated record. |
 
 <a id="limitations"></a>
 

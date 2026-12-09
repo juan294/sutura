@@ -35,7 +35,7 @@ concurrency:
 
 env:
   # Must equal packages/case-lab/release.json actionSha and the literal in the Action step.
-  SUTURA_ACTION_SHA: 3b6152d9d72beebd7dcbaaa4045c94d640456adb
+  SUTURA_ACTION_SHA: 1622be09c1a8f91d6a6d525997115fa3affcbcdb
   # A juan294/sutura commit that contains packages/case-lab. Updated by `case-lab verify-pin`.
   SUTURA_CONTROLLER_SHA: e605f22c9957d4ad221ef7ed85878485e98a5f71
   CASE_LAB_DAILY_RUN_CAP: '24'
@@ -212,7 +212,7 @@ jobs:
       - name: Run Sutura at the exact release
         id: sutura
         continue-on-error: true
-        uses: juan294/sutura/packages/action@3b6152d9d72beebd7dcbaaa4045c94d640456adb
+        uses: juan294/sutura/packages/action@1622be09c1a8f91d6a6d525997115fa3affcbcdb
         with:
           github-token: ${{ steps.repair-app-token.outputs.token }}
           run-id: ${{ steps.failed-ci.outputs.run-id }}
