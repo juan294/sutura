@@ -9,10 +9,23 @@ import { DEFAULT_ROUTING_PROFILE_ID, DEVELOPMENT_ROUTING_PROFILE_ID } from './ll
 import type { RuntimeId } from './runtime/types.js';
 
 export const DEFAULT_MODELS = {
-  nano: 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B',
-  super: 'nvidia/nemotron-3-super-120b-a12b',
+  // 2026-11-09: Token Factory Serverless removes NVIDIA-Nemotron-3-Nano-30B-A3B and
+  // nemotron-3-super-120b-a12b without rerouting. These are the replacements Nebius names in
+  // https://docs.tokenfactory.nebius.com/model-deprecations-november-2026 (checked 2026-10-31).
+  nano: 'nvidia/Nemotron-3_5-Lightning',
+  super: 'nvidia/Nemotron-3.5-Super-VL',
   ultra: 'nvidia/Nemotron-3-Ultra-550b-a55b',
 } as const;
+
+/**
+ * Model contracts that were verified and used for recorded runs, but that Token Factory no
+ * longer serves. Only replay of recorded exchanges may name them; live clients may not.
+ */
+export const RETIRED_VERIFIED_MODELS = {
+  nano: ['nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B'],
+  super: ['nvidia/nemotron-3-super-120b-a12b'],
+  ultra: [],
+} as const satisfies Record<keyof typeof DEFAULT_MODELS, readonly string[]>;
 
 export const TOKEN_FACTORY_BASE_URL = 'https://api.tokenfactory.nebius.com/v1/';
 

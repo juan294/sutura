@@ -27,8 +27,8 @@ describe('loadConfig', () => {
     });
     expect(config.search).toEqual({ initialBranches: 4, beamWidth: 2, maximumDepth: 4, maximumTotalBranches: 12 });
     expect(config.models).toEqual({
-      nano: 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B',
-      super: 'nvidia/nemotron-3-super-120b-a12b',
+      nano: 'nvidia/Nemotron-3_5-Lightning',
+      super: 'nvidia/Nemotron-3.5-Super-VL',
       ultra: 'nvidia/Nemotron-3-Ultra-550b-a55b',
     });
     expect(config).not.toHaveProperty('tavilyApiKey');
@@ -79,7 +79,7 @@ describe('loadConfig', () => {
       raceK: 4,
       models: {
         nano: 'nano-override',
-        super: 'nvidia/nemotron-3-super-120b-a12b',
+        super: 'nvidia/Nemotron-3.5-Super-VL',
         ultra: 'ultra-override',
       },
       routingProfileId: 'production-baseline-v1',

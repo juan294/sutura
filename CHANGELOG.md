@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-09
+
+### Fixed
+
+- The Case Lab demo workflow now waits for the dispatched fixture CI run to record a conclusion before it proves the injected case red. GitHub can answer 404 for a run it has just created, which ended the previous watch early.
+
+### Changed
+
+- The CI, publish, judging-access, provider canary, release-candidate and Placebo live-case workflows read the Node.js version from `.nvmrc` (24). CI, provider canary, release-candidate and Placebo live-case moved from Node 22 to 24. No workflow tests Node 22 any more, although the packages still declare `node >=22`.
+- Updated the cc-rpi workflow tooling to v2.1.0 and replaced unsafe package installation examples in the bundled skills.
+- FORCED BY THE SPONSOR'S MODEL DEPRECATION: Nebius removes `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` and `nvidia/nemotron-3-super-120b-a12b` from Token Factory Serverless on 2026-11-09 and does not reroute requests ([notice](https://docs.tokenfactory.nebius.com/model-deprecations-november-2026)). The Nano tier now defaults to `nvidia/Nemotron-3_5-Lightning` and the verified Super tier is `nvidia/Nemotron-3.5-Super-VL`, the replacements Nebius names. Catalog prices are unchanged (checked 2026-10-31). Ultra is unchanged.
+- Provider contract `sutura-super-repair-v7`: same request shape, new Super model. The live canary passed on 2026-10-31 (finish `stop`, 393 input and 28 output tokens, no reasoning tokens); the raw exchange is in `packages/core/src/llm/__fixtures__/super-vl-canary-2026-10-31/`.
+- Classification on the new Nano model keeps reasoning on with a 16,384-token cap. Lightning used 1,498 to 5,876 reasoning tokens on 20 real fleet logs, so the old 2,048-token cap returned no content; with thinking disabled it wrote malformed JSON for one of the 20. With the new cap it classified 20 of 20 (2026-10-31, USD 0.030 in total).
+- Recorded replay still accepts the retired model contracts that its bundles used, with their recorded request shape. Live clients reject a retired Super model. Under the default `production-baseline-v1` routing profile, an explicit `model-nano` or `SUTURA_MODEL_NANO` override that still names the retired Nano model is accepted and then fails at the provider; remove that override.
+
+Retired guidance: none.
+
+This release was prepared after the hackathon publication freeze was lifted on 2026-12-09. The Case Lab labels its v0.4.1 evidence until the v0.5.3 release benchmark binds it. v0.5.2 was published under an owner-approved Case Lab lag exception without its own benchmark.
+
 ## [0.5.2] - 2026-11-05
 
 ### Fixed

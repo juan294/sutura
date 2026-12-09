@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Diagnosis, FailureClass } from '../domain.js';
-import { classify, classifyMechanically, type DiagnosisLlm } from './classify.js';
+import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS } from '../config.js';
+import { CLASSIFICATION_MAX_TOKENS, classify, classifyMechanically, type DiagnosisLlm } from './classify.js';
 
 const CLASSES = [
   'typecheck',
@@ -510,5 +511,33 @@ describe('failure classification', () => {
       20_000,
     );
     expect(promptLog).toContain('ENOSPC');
+  });
+});
+
+describe('nano thinking contract', () => {
+  async function optionsFor(modelId: string | undefined): Promise<Record<string, unknown>> {
+    const log = await fixture('test-assertion');
+    const mechanical = classifyMechanically(log);
+    const chat = vi.fn().mockResolvedValue({ text: JSON.stringify({
+      class: 'test-assertion', confidence: 0.9, signals: [], failingCmd: mechanical.failingCmd, errorExcerpt: 'public fixture excerpt',
+    }) });
+    await classify(modelId === undefined ? { chat } : { chat, modelId: () => modelId }, log);
+    return chat.mock.calls[0]![2] as Record<string, unknown>;
+  }
+
+  it('gives the current Nano model room to reason before it answers', async () => {
+    for (const modelId of [DEFAULT_MODELS.nano, undefined]) {
+      const options = await optionsFor(modelId);
+      expect(options).toMatchObject({ maxTokens: CLASSIFICATION_MAX_TOKENS, responseFormat: { type: 'json_object' } });
+      expect(options).not.toHaveProperty('thinkingMode');
+    }
+    // Largest reasoning run observed on the 20 fleet logs (2026-10-31) was 5,876 tokens.
+    expect(CLASSIFICATION_MAX_TOKENS).toBeGreaterThanOrEqual(2 * 5_876);
+  });
+
+  it('keeps the recorded request shape for a retired Nano contract', async () => {
+    const options = await optionsFor(RETIRED_VERIFIED_MODELS.nano[0]);
+    expect(options).toMatchObject({ maxTokens: 2_048 });
+    expect(options).not.toHaveProperty('thinkingMode');
   });
 });

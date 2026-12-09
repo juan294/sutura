@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -114,6 +114,70 @@ describe('demo case-lab.yml contract', () => {
         const metadata = join(workspace, '.sutura-action/packages/placebo/corpus', item.placeboCaseId, 'metadata.json');
         expect(lstatSync(metadata).isFile(), metadata).toBe(true);
       }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it.each([
+    // Run 45111714406 (cl-1795407899224-f5808d4e, 2026-11-23): GitHub answered 404 for the CI run it had
+    // just created, so the watch ended early and the conclusion was still empty.
+    ['404 on the first watch', ['404', 'failure'], 0],
+    ['a run that is red at once', ['failure'], 0],
+    ['a read that fails after the watch', ['unreadable', 'failure'], 0],
+    ['a run that turns out green', ['404', 'success'], 1],
+    ['a cancelled run', ['cancelled'], 1],
+    ['a run that never becomes readable', ['404'], 1],
+  ])('proves the dispatched CI run is red despite GitHub read lag: %s', (_name, sequence, exitCode) => {
+    const step = steps.find((candidate) => candidate.name === 'Dispatch CI and prove it is red');
+    const script = (step?.body.split('run: |\n')[1] ?? '').split('\n').map((line) => line.replace(/^ {10}/u, '')).join('\n');
+    const workspace = mkdtempSync(join(tmpdir(), 'case-lab-run-watch-'));
+    try {
+      const stub = (name: string, body: string) => {
+        writeFileSync(join(workspace, name), `#!/usr/bin/env bash\n${body}`);
+        chmodSync(join(workspace, name), 0o755);
+      };
+      // Each watch advances the sequence; its last entry repeats.
+      stub('gh', `
+states=(${sequence.join(' ')})
+n="$(cat "$STATE" 2>/dev/null || echo 0)"
+case "$1 $2" in
+  'workflow run') echo "https://github.com/owner/demo/actions/runs/41" ;;
+  'run watch')
+    n=$((n + 1)); echo "$n" > "$STATE"
+    index=$((n > \${#states[@]} ? \${#states[@]} - 1 : n - 1))
+    case "\${states[$index]}" in
+      404) echo 'failed to get run: HTTP 404: Not Found' >&2; exit 1 ;;
+      success) exit 0 ;;
+      *) exit 1 ;;
+    esac ;;
+  'run view')
+    index=$((n > \${#states[@]} ? \${#states[@]} - 1 : n - 1))
+    case "\${states[$index]}" in
+      404) echo '' ;;
+      unreadable) echo 'HTTP 502' >&2; exit 1 ;;
+      *) echo "\${states[$index]}" ;;
+    esac ;;
+  *) exit 64 ;;
+esac
+`);
+      stub('sleep', 'exit 0\n');
+      const output = join(workspace, 'output');
+      writeFileSync(output, '');
+      let status = 0;
+      try {
+        execFileSync('bash', ['-e', '-c', script], {
+          cwd: workspace, stdio: 'pipe',
+          env: {
+            PATH: `${workspace}:${process.env.PATH}`, STATE: join(workspace, 'state'), GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: 'owner/demo', CASE_ID: 'python-repair', BRANCH: 'case-lab/x', RUNTIME: 'python',
+          },
+        });
+      } catch (error) {
+        status = (error as { status: number }).status;
+      }
+      expect(status).toBe(exitCode);
+      expect(readFileSync(output, 'utf8').includes('run-id=41\n')).toBe(exitCode === 0);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }
