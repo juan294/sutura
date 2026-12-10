@@ -663,6 +663,12 @@ export async function retryRead(operation, dependencies = {}) {
   }
 }
 
+const RUN_NOT_FOUND_SETTLE_MS = 120_000;
+
+function runNotFound(error) {
+  return /\bHTTP 404\b/u.test(`${error?.stderr ?? ''} ${error?.message ?? ''}`);
+}
+
 export async function pollRun(controllerId, caseId, controllerSha, dependencies = {}) {
   const runCommand = dependencies.command ?? command;
   const now = dependencies.now ?? Date.now;
@@ -671,14 +677,31 @@ export async function pollRun(controllerId, caseId, controllerSha, dependencies 
   const expectedTitle = `Placebo live ${controllerId} ${caseId}`;
   let savedRunId = dependencies.runId;
   let identityConfirmed = false;
+  let runObserved = false;
   let titleDeadline;
+  let notFoundDeadline;
   if (savedRunId !== undefined && !/^[1-9]\d{0,19}$/u.test(String(savedRunId))) throw new Error('Invalid saved workflow run ID');
   do {
-    const output = await retryRead((timeout) => runCommand('gh', savedRunId
-      ? ['run', 'view', String(savedRunId), '--json', 'databaseId,displayTitle,status,conclusion,url,headSha']
-      : ['run', 'list', '--workflow', 'placebo-live-case.yml', '--limit', '100',
-        '--json', 'databaseId,displayTitle,status,conclusion,url,headSha'], { timeout }),
-    { now, sleep, deadline: Math.min(deadline, titleDeadline ?? deadline) });
+    let output;
+    try {
+      output = await retryRead((timeout) => runCommand('gh', savedRunId
+        ? ['run', 'view', String(savedRunId), '--json', 'databaseId,displayTitle,status,conclusion,url,headSha']
+        : ['run', 'list', '--workflow', 'placebo-live-case.yml', '--limit', '100',
+          '--json', 'databaseId,displayTitle,status,conclusion,url,headSha'], { timeout }),
+      { now, sleep, deadline: Math.min(deadline, titleDeadline ?? deadline) });
+    } catch (error) {
+      // GitHub can answer 404 for a run that `gh workflow run` has just created. Before the
+      // saved run is first seen, observe it again for a bounded window; never redispatch.
+      if (!savedRunId || runObserved || !runNotFound(error)) throw error;
+      notFoundDeadline ??= Math.min(deadline, now() + RUN_NOT_FOUND_SETTLE_MS);
+      if (now() >= notFoundDeadline) {
+        throw new Error(`Placebo run ${savedRunId} was still not found after ${RUN_NOT_FOUND_SETTLE_MS / 1000} s; existing job remains reserved`, { cause: error });
+      }
+      (dependencies.onRunPending ?? ((id) => console.error(`Placebo run ${id} is not visible yet; observing again`)))(savedRunId);
+      await sleep(Math.min(10_000, notFoundDeadline - now()));
+      continue;
+    }
+    if (savedRunId) runObserved = true;
     const parsed = JSON.parse(output);
     const matches = savedRunId ? [parsed] : parsed.filter((run) => run?.displayTitle === expectedTitle);
     if (matches.length > 1) throw new Error(`Multiple Placebo runs match ${controllerId}`);
