@@ -72,6 +72,12 @@ test('scope drift and mismatched source identity cannot publish an expanded dige
   await f.run(); assert.deepEqual(await f.queue(),before);
 });
 
+test('a failed worker reports its exit status and own error in the evaluation failure', async t => {
+  const f=await fixture(t);
+  await assert.rejects(evaluateFleetDigest({ output: f.output, configPath: join(f.output,'missing-config.json'), collectionFailed: false }),
+    error => /Weekly digest evaluation failed/u.test(error.message) && /exit 1/u.test(error.message) && /ENOENT/u.test(error.message));
+});
+
 test('conflicting companion source cannot replace a valid scoped snapshot', async t => {
   const f=await fixture(t); await f.append(f.record(0)); await f.append(f.record(1)); await f.run(); const before=await f.queue();
   const wrong=f.record(0); wrong.source.sourceSha=sha('d'); await f.append(sealIncidentEvidence(wrong));

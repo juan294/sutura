@@ -28,8 +28,16 @@ export async function evaluateFleetDigest({ output, configPath, collectionFailed
     return JSON.parse(result.stdout);
   } catch (error) {
     if (error.code === 75) return { status: 'busy', nextAction: 'Another collector holds the OS digest lock.' };
-    throw new Error('Weekly digest evaluation failed; preserve private state and inspect the local worker.');
+    throw new Error(`Weekly digest evaluation failed (${workerFailureDetail(error)}); preserve private state and inspect the local worker.`);
   }
+}
+// The local log is the only place a worker failure is visible, so keep its cause; bound it to one line.
+const oneLine = (text, limit) => String(text ?? '').replace(/\s+/gu, ' ').trim().slice(-limit);
+function workerFailureDetail(error) {
+  const status = error.killed ? `killed by ${error.signal ?? 'timeout'}` : typeof error.code === 'number' ? `exit ${error.code}`
+    : error.signal ? `signal ${error.signal}` : oneLine(error.code ?? error.message, 200);
+  const stderr = oneLine(error.stderr, 500);
+  return stderr ? `${status}: ${stderr}` : status;
 }
 async function projectCurrentCollection(output, config, previous, scopeDigest) {
   const read = async name => JSON.parse(await readFile(join(output, name), 'utf8'));
@@ -120,5 +128,9 @@ async function worker(configPath, output, failed) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   worker(process.argv[2], process.argv[3], process.argv[4] === 'true').then(result => {
     process.stdout.write(JSON.stringify(result) + '\n');
-  }).catch(() => { process.stderr.write('Digest worker failed; preserve state and inspect configuration or journal integrity.\n'); process.exitCode = 1; });
+  }).catch(error => {
+    const cause = oneLine(error instanceof Error ? `${error.name}: ${error.message}` : error, 400);
+    process.stderr.write(`Digest worker failed (${cause}); preserve state and inspect configuration or journal integrity.\n`);
+    process.exitCode = 1;
+  });
 }
