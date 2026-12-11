@@ -34,3 +34,13 @@ test('the broker rejects unknown arguments and only dispatches the worker argv',
   assert.equal((await request({argv:['true']})).result.isError,false);
   assert.deepEqual(seen,[[['true'],{cwd:'/work/repo',timeoutMs:120_000}]]);
 });
+
+test('a repository gate can exceed two minutes in the engine worker', async () => {
+  const {workerRequest} = await import('./deps-triage-engine.mjs');
+  let limit;
+  const r = await workerRequest({id:3,method:'tools/call',params:{name:'exec',arguments:{argv:['npm','test']}}},
+    async (argv,opts) => { limit=opts.timeoutMs;return {code:0,stdout:'',stderr:''}; },60*60_000);
+  assert.equal(limit,60*60_000);
+  assert.equal(r.result.isError,false);
+  assert.match(buildPrompt([]),/controller runs the full gates/i);
+});

@@ -28,7 +28,7 @@ The independent reviewer required rejection of a public or symlinked configurati
 
 ## Remaining decisions and review findings
 
-The independent pre-implementation review approved Phase 1. It identified a conflict in Phase 2 between the structural no-publication claim and the planned host execution. A linked worktree shares Git metadata, and hooks, install commands and tests inherit the owner account's filesystem access. Inspecting current remote refs cannot establish the history of earlier remote writes or PR actions. Before a live engine run, the owner must select an enforced isolation boundary or accept the precise narrower host guarantee. The one-time Claude probes and real pilot runs also have explicit budgets. No engine call has run in this implementation session.
+The independent pre-implementation review approved Phase 1. It identified a conflict in Phase 2 between the structural no-publication claim and the planned host execution. A linked worktree shares Git metadata, and hooks, install commands and tests inherit the owner account's filesystem access. Inspecting current remote refs cannot establish the history of earlier remote writes or PR actions. Before a live engine run, the owner must select an enforced isolation boundary or accept the precise narrower host guarantee. The one-time Claude probes and real pilot runs also have explicit budgets. At Phase 1 acceptance, no engine call had run.
 
 The following review findings remain open for their respective phases.
 
@@ -37,3 +37,38 @@ The following review findings remain open for their respective phases.
 - Phase 4 requires an approved LaunchAgent and pilot start. Phase 5 requires an explicit set of repositories to pause and separate authorization for any hosted change. Sutura's publication lockdown remains in force.
 
 The implementation worktree and its private inventory remain owned by this task pending continuation. No pilot candidate worktrees, task services, schedulers or hosted changes were created. Preserve the private state before final integration and worktree removal.
+
+
+## Phase 2 execution boundary and contract probes
+
+Juan approved the three contract probes and the recommendation to isolate untrusted code on 11 December. The original host execution would have shared the owner's filesystem and Git metadata. The revised design uses a restricted host Claude Max process with a single tool that executes inside an identified Docker worker. Installs, hooks and gates can only access the worker's own Git metadata and its disposable filesystem. Worker verification starts from a frozen Git bundle. A credential-free bridge permits public npm metadata and tarball reads. The Docker control socket and publication credentials stay on the host. The owner decision supersedes D4, D5, D9 and the original permission-list recovery guidance where those assumed host execution.
+
+The installed CLI was 2.1.345. Four redacted fixtures preserve the result shape. Structured success exited 0 with structured_output. An unsatisfiable two-field schema exited 1 with error_max_structured_output_retries. A denied scratch file creation exited 0 and returned a permission_denials entry. An ordinary harmless printf was allowed. A $0.01 probe completed below its threshold. At a $0.0001 threshold the CLI exited 1 with error_max_budget_usd and reported $0.0007324. Its threshold is checked between turns. These contract captures reported $0.02376375 API-equivalent usage in total. A separate restricted-controller probe used exactly one fixture worker call and returned one structured outcome at $0.00141248. The receipt is held privately alongside the other implementation evidence.
+
+Juan authorized the CLI stop settings of $5 for the routine trial and $15 for the major trial, with actual usage recorded including any last-turn overrun. Both use Claude Max with paid API fallback disabled.
+
+
+The local Phase 2 implementation is f3dd4ae. The reviewed source digest was 67430dde5b8bb0877b4df8e649902d49ff28856d1ffa29454e90486aec4c7a2b using the Phase 1 digest command. All six phase gates exited 0 in order. The focused run passed 72 tests, release contracts passed 724, and Gitleaks found zero leaks. Typecheck, lint, and fast CI passed. Build and committed bundle verification ran through fast CI.
+
+| Independent review finding | Disposition |
+| --- | --- |
+| Worker and host-worktree crash recovery | Receipts precede worker allocation and host worktree creation. Recovery identifies incomplete ownership, removes proven disposable workers, and records live and unknown owners. A live engine no longer prevents recovery of an independently dead run. |
+| Gate timeout could leave surviving processes or prevent later gates from running | Timeout removes the entire owned worker. The next gate receives a new worker seeded at the same frozen commit. Every gate retains its own exit status and log. |
+| Candidate code could affect pre-gate proof | A separate pristine verifier reads the candidate bundle and binds the commit, package versions, update outcomes and diff policy before a third worker runs the install and gates. |
+| Package manager could persist the local registry URL | The transport preserves canonical tarball URLs for npm. Synthetic npm and pnpm installs produced portable lockfiles. The verifier withholds nonportable lockfile changes. |
+| Immutable GitHub Action pins could become mutable tags | The controller resolves the published tag to a SHA and supplies it to the isolated engine. The verifier requires the verified SHA for an existing immutable pin. |
+| Withheld changes and failed attempts were difficult to inspect | Private reports include the actual withheld bundle when available, retained worktree, gates, log paths, denials, retry reasons and recovery command. |
+| Model claims and retry scope | The verifier checks the target version at the claimed commit and final SHA. Attempt and decline records are scoped to a repository and exact update key. |
+
+The simplify pass reviewed reuse, quality and efficiency across the phase diff. The controller shares worker provisioning and cleanup, the ledger reuses atomic writes and process locks, and the verifier caches repeated Git object reads. Public fixtures are redacted. Actual Claude captures, Docker identities and gate logs stay private. A native smoke test upgraded picocolors from 1.0.0 to 1.1.1 using real npm inside Docker, verified the installed package in a second checkout, imported the verified commit, and finished with zero fixture workers or worktrees. It used a scripted engine. The real pilot is recorded separately.
+
+
+## First routine trial and repair
+
+At 09:08 CET on 11 December the live gh-glance trial selected six routine updates from origin/develop at 77a885a18ecd7c5dd4405d71782203be3bd9413e. Its owner session acknowledged the coordination notice before the trial. Run 20261211T080800Z-ee760106-0042-40da-b6ef-4835f54387f2 ended failed(incomplete). The engine ran npm test inside the disposable worker and exceeded the bridge's 120-second command timeout. Timeout teardown removed the worker before a bundle was exported. The engine reported all six updates dropped. No update was independently verified. Measured API-equivalent usage was $0.3299446. The primary checkout retained its original branch, HEAD and status. Remote ref snapshots matched, and a separate ls-remote found zero deps/ branches.
+
+The failed run's recorded worktree and branch remain at the base SHA. They have no candidate changes. The owner is the dependency triage run above. Its explicit finish command can release the recorded resources after inspection. The immutable public Node image remains in the reusable local Docker image cache. All fixture containers and the real trial container were removed.
+
+The repair propagates the repository gate duration to the worker tool and MCP transport and leaves full suites to the independent gate runner (scripts/deps-triage-engine.mjs:55). Unverified model claims are persisted before reading the worker and are labelled separately from validated outcomes. A regression reproduced the incorrect applied outcome on a dirty worktree and passed after the repair. The independent reviewer approved digest bcc53c96862b00548ce1f04e842fd2e1a3d5d995f1c7b121d6a2120e7f9eb1e4. An intermediate ci:fast run caught the new red regression while the repair was in progress; the frozen candidate uses the separate phase-2-timeout-final receipts.
+
+All six gates passed on the frozen timeout repair. The focused run passed 73 tests, the release contracts passed 725 tests, Gitleaks found no leaks, and typecheck, lint and fast CI passed. The owner decision on a second real routine attempt is pending. The proposed stop setting is the unused portion of the original $5 allowance.

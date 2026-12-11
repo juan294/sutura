@@ -121,10 +121,11 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
           try { inputs.push({...update,targetSha:await resolvePublishedPin(update)}); }
           catch { inputs.push({...update,pinEvidence:'Tag unavailable. Preserve existing pin strength; drop if the target cannot be proven.'}); }
         }
-        const {raw,code} = await deps.runEngine({config:config.engine,cap,updates:inputs,worker,runDir:dir,
+        const toolTimeoutMs = Math.max(120_000,...repo.gates.map(g => Math.ceil(g.timeoutMinutes * 60_000)));
+        const {raw,code} = await deps.runEngine({config:config.engine,cap,updates:inputs,worker,runDir:dir,toolTimeoutMs,
           onStart:pid => ledger.updateRun(run.runId,{state:'engine-running',enginePid:pid})});
         costUsd = Number.isFinite(raw?.total_cost_usd) && raw.total_cost_usd >= 0 ? raw.total_cost_usd : null;
-        await ledger.updateRun(run.runId,{state:'verifying',costUsd});
+        await ledger.updateRun(run.runId,{state:'verifying',costUsd,engineClaims:raw?.structured_output?.updates ?? []});
         candidateSha = await workerGit(worker,'rev-parse','HEAD');
         denials = raw?.permission_denials ?? [];
         const result = interpretEngine(raw,code,candidateSha !== baseSha);
@@ -164,6 +165,7 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
     try { await importCandidateBundle(creation,candidateBundle,verdict.candidateSha); }
     catch (error) { verdict = {...verdict,state:'failed(import)',reason:error.message}; }
   }
-  return finish({...verdict,candidateSha,outcomes,notes,denials,costUsd,resources,commits,
+  const validated = ['candidate-ready','no-change'].includes(verdict.state) ? outcomes : [];
+  return finish({...verdict,candidateSha,outcomes:validated,notes,denials,costUsd,resources,commits,
     withheldBundle:exported && verdict.state !== 'candidate-ready' ? candidateBundle : null});
 }

@@ -136,6 +136,9 @@ test('dirty engine output is withheld twice, then the same updates are skipped',
   for (let i = 0; i < 2; i++) {
     const run = await f.run();
     assert.equal(run.state, 'failed(dirty-worktree)', run.reason);
+    assert.deepEqual(run.outcomes, []);
+    assert.deepEqual(run.engineClaims.map(c => c.key), input.map(u => u.key));
+    assert.match(await readFile(join(f.ledger.runDir(run.runId), 'report.md'),'utf8'), /Unverified engine claims/);
   }
   assert.equal((await f.run()).state, 'no-change');
   assert.equal(f.observed.engines, 2);

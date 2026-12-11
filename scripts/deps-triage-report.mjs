@@ -15,6 +15,10 @@ export function renderRun(run) {
     const o = outcomes.get(update.key);
     lines.push('- ' + update.key + ' · ' + (o ? [o.outcome,o.reason,...(o.commits ?? [])].filter(Boolean).join(' · ') : 'no validated outcome'));
   }
+  if (!outcomes.size && run.engineClaims?.length) {
+    lines.push('', '## Unverified engine claims', '');
+    for (const claim of run.engineClaims) lines.push('- ' + claim.key + ' · ' + claim.outcome + ' · ' + claim.reason);
+  }
   for (const key of run.needsOwner ?? []) {
     const reasons = run.attempts?.[key]?.reasons ?? [];
     lines.push('- ' + key + ' · needs-owner · ' + reasons.join(' / '),
