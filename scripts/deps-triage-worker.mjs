@@ -224,6 +224,9 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
   if (!/^[a-z\d][a-z\d_.-]*$/iu.test(runId) || !/^deps\/[a-z\d][a-z\d_.-]*$/iu.test(branch) || !/^[a-f\d]{40}$/u.test(baseSha)) {
     throw new Error('Invalid worker run, branch, or commit identity');
   }
+  if (typeof repo?.slug !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/u.test(repo.slug)) {
+    throw new Error('Expected a GitHub owner/name repository slug');
+  }
   await privateDir(runDir);
   const path = receiptPath(runDir, role);
   const env = environment(repo.env);
@@ -265,6 +268,10 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
     const seeded = await invoke(launch, ['--context', context, 'exec', '-i', '--user', workerUser, '--workdir', '/work', id,
       '/bin/sh', '-c', seed, 'seed', branch, baseSha], { input: createReadStream(seedBundle), timeoutMs: 180_000 });
     if (seeded.code !== 0 || seeded.timedOut) throw new Error('Worker seed failed: ' + seeded.stderr);
+    // Local checks identify the project via origin. Only the bundle supplies objects.
+    await control(launch, workerExecArgs(receipt, ['/bin/sh', '-ec',
+      'git remote add origin "$1" && git remote set-url --push origin no_push://disabled',
+      'configure-origin', 'https://github.com/' + repo.slug + '.git']));
     receipt.state = 'running';
     await writePrivateAtomic(path, receipt);
 

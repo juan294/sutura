@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,7 @@ const branch = 'deps/triage-example';
 const baseSha = 'a'.repeat(40);
 const context = 'desktop-linux';
 
-async function fixture(t) {
+async function fixture(t, { localGit } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'sutura-worker-'));
   t.after(() => rm(root, { force: true, recursive: true }));
   const runDir = join(root, 'run-one');
@@ -32,6 +33,10 @@ async function fixture(t) {
     child.kill = () => { child.stdout.end(); child.stderr.end(); child.emit('close', null, 'SIGKILL'); return true; };
     state.commands.push(argv);
     const command = argv[0] === '--context' ? argv.slice(2) : argv;
+    if (localGit && command[0] === 'exec' && command[command.indexOf('--workdir') + 1] === '/work/repo') {
+      const [bin, ...args] = command.slice(command.indexOf(id) + 1);
+      return spawn(bin, args, { cwd: localGit, stdio: 'pipe', env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+    }
     const run = async () => {
       if (command[0] === 'context') return command[1] === 'show' ? context : 'unix:///var/run/docker.sock';
       if (command[0] === 'info') return state.daemon;
@@ -178,6 +183,26 @@ test('rejects user overrides for pnpm and Corepack registry configuration before
   const { args, launch, state } = await fixture(t);
   for (const key of ['PNPM_CONFIG_REGISTRY', 'pnpm_config_registry', 'COREPACK_NPM_REGISTRY']) {
     await assert.rejects(startWorker({ ...args, repo: { ...args.repo, env: { [key]: 'https://example.invalid' } } }, { launch }), /environment/iu);
+  }
+  assert.equal(state.commands.length, 0);
+});
+
+test('worker Git presents the configured GitHub project with a disabled push URL', { timeout: 30000 }, async t => {
+  const localGit = await mkdtemp(join(tmpdir(), 'sutura-worker-origin-'));
+  t.after(() => rm(localGit, { force: true, recursive: true }));
+  execFileSync('git', ['init', '-q', localGit]);
+  const { args, launch } = await fixture(t, { localGit });
+  const worker = await startWorker({ ...args, repo: { ...args.repo, slug: 'Example/with.dots-and_underscores', checkout: '/unavailable/private-checkout' } }, { launch });
+  try {
+    assert.equal((await worker.execute(['git', 'remote', 'get-url', 'origin'])).stdout.trim(), 'https://github.com/Example/with.dots-and_underscores.git');
+    assert.equal((await worker.execute(['git', 'remote', 'get-url', '--push', 'origin'])).stdout.trim(), 'no_push://disabled');
+  } finally { await worker.close(); }
+});
+
+test('rejects malformed repository slugs before starting Docker', { timeout: 30000 }, async t => {
+  const { args, launch, state } = await fixture(t);
+  for (const slug of ['other.example/project', 'owner/..', 'owner/project?x=1', 'user:pass@github.com/owner/project']) {
+    await assert.rejects(startWorker({ ...args, repo: { ...args.repo, slug } }, { launch }), /slug/iu);
   }
   assert.equal(state.commands.length, 0);
 });
