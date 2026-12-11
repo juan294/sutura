@@ -130,3 +130,12 @@ test('persistent owner dispositions remain visible during a later cooldown', () 
     assert.equal(planRun(source,{[update.key]:state},config).skipped[0].reason,reason);
   }
 });
+
+test('a waiting candidate blocks only its exact update even when explicitly selected', () => {
+  const state = {'npm:a@4':{pendingCandidate:'waiting'},'npm:x@1.2':{pendingCandidate:'waiting'}};
+  const planned = planRun(inventory,state,config);
+  assert.deepEqual(keys(planned.routine),['npm:y@1.1']);
+  assert.deepEqual(keys(planned.majors),['npm:b@5']);
+  assert.deepEqual(planned.skipped,[{key:'npm:x@1.2',reason:'pending-candidate'},{key:'npm:a@4',reason:'pending-candidate'}]);
+  assert.deepEqual(planRun(inventory,state,config,{update:'npm:a@4'}).majors,[]);
+});

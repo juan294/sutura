@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { countsAsUpdateFailure } from './deps-triage-ledger.mjs';
 import { repositoryInventory } from './deps-triage-inventory.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
@@ -91,6 +92,56 @@ async function closedPulls(repository, gh, start) {
   }
 }
 
+export function pilotInWindow(pilot,date) {
+  return pilot && date.getTime() >= instant(pilot.startAt) && date.getTime() < instant(pilot.endAt);
+}
+
+async function nativeCandidate(ledger,run,repo,profile) {
+  const record = run.qualification;
+  if (run.state !== 'candidate-ready' || run.pilotId || run.creation?.checkout !== repo.checkout ||
+      run.creation?.integrationBranch !== repo.integrationBranch || !/^[a-f0-9]{40}$/u.test(run.candidateSha) ||
+      record?.profile !== profile || record.nativeWorker !== true || record.nativeEngine !== true ||
+      record.auth?.loggedIn !== true || record.auth.authMethod !== 'claude.ai' || record.auth.subscriptionType !== 'max' ||
+      !repo.gates.length || run.gates?.length !== repo.gates.length) return false;
+  const dir = ledger.runDir(run.runId);
+  const auth = await privateJSON(join(dir,'engine-auth.json'));
+  if (!auth || auth.loggedIn !== true || auth.authMethod !== 'claude.ai' || auth.subscriptionType !== 'max' ||
+      !auth.executable?.startsWith('/') || auth.executable !== record.auth.executable) return false;
+  const engine = await privateJSON(join(dir,'engine-result.json'));
+  if (engine?.subtype !== 'success' || engine.is_error !== false || !uuid.test(engine.session_id) ||
+      !nonnegative(engine.total_cost_usd) || engine.total_cost_usd !== run.costUsd) return false;
+  for (const role of ['engine','verify','verify-1']) {
+    const worker = await privateJSON(join(dir,'worker-' + role + '.json'));
+    if (worker?.state !== 'removed' || worker.runId !== run.runId || worker.repository !== repo.slug ||
+        worker.role !== role || !/^[a-f0-9]{64}$/u.test(worker.id)) return false;
+  }
+  for (const [i,gate] of repo.gates.entries()) {
+    if (run.gates[i]?.name !== gate.name || run.gates[i].status !== 'passed') return false;
+    const log = await privateJSON(join(dir,'gates',gate.name + '.log'));
+    if (log?.status !== 'passed' || JSON.stringify(log.command) !== JSON.stringify(gate.command)) return false;
+  }
+  return true;
+}
+
+async function entryCandidates(ledger,repositories) {
+  const {gateProfile} = await import('./deps-triage-run.mjs');
+  const runs = await ledger.listRuns();
+  const evidence = [];
+  for (const repo of repositories) {
+    const profile = gateProfile(repo);
+    let candidate;
+    for (const run of runs) {
+      if (run.repository === repo.slug && await nativeCandidate(ledger,run,repo,profile)) {
+        candidate = {repository:repo.slug,runId:run.runId,candidateSha:run.candidateSha,profile};
+        break;
+      }
+    }
+    if (!candidate) throw Error('A verified live candidate-ready run is required for ' + repo.slug);
+    evidence.push(candidate);
+  }
+  return evidence;
+}
+
 export async function pilotStart({stateDir,ledger,config,gh,now = () => new Date()}) {
   ledger.assertLocked();
   if (await loadPilot(stateDir)) throw Error('Pilot already started');
@@ -98,6 +149,8 @@ export async function pilotStart({stateDir,ledger,config,gh,now = () => new Date
   const pilot = {pilotId:randomUUID(),startAt:iso(start),endAt:iso(start+21*day),
     repositories:config.repositories.map(r => r.slug),thresholds:{...config.pilot?.thresholds},budgets:{...config.budgets},baseline:[]};
   validateEnrollment(pilot);
+  await ledger.assertRunnable();
+  pilot.entryCandidates = await entryCandidates(ledger,config.repositories);
   for (const repo of config.repositories) {
     const inventory = await repositoryInventory(repo,gh,new Date(start),config.minAgeDays);
     if (inventory.status !== 'ok') throw Error(repo.slug + ': ' + inventory.reason);
@@ -194,7 +247,7 @@ function summarizeRun(run,get,ended,window) {
     if (!ended) continue;
     const claim = outcomes.get(key);
     const kind = claim?.outcome;
-    const needsWork = run.state.startsWith('failed(') || kind === 'dropped' || kind === 'applied-with-fix' ||
+    const needsWork = countsAsUpdateFailure(run) || kind === 'dropped' || kind === 'applied-with-fix' ||
       run.class === 'major' && run.state === 'candidate-ready' && kind === 'applied';
     const track = run.tracking;
     const integrated = run.state === 'candidate-ready' && (kind === 'applied' || kind === 'applied-with-fix') &&
@@ -252,7 +305,10 @@ export async function pilotReport({stateDir,ledger,now = () => new Date()}) {
         status:row?.inventory?.status ?? row?.status ?? 'unvisited'});
     }
     for (const row of pass.repositories) {
-      if (!pilot.repositories.includes(row.repository)) throw Error('Unexpected repository in pilot pass');
+      if (!pilot.repositories.includes(row.repository)) {
+        if (pass.scope?.includes(row.repository) && pass.pilotOnly === false) continue;
+        throw Error('Unexpected repository in pilot pass');
+      }
       if (row.inventory) {
         addInventory(row.repository,row.inventory);
         passInventories.add(pass.passId + '/' + row.repository);
@@ -271,7 +327,7 @@ export async function pilotReport({stateDir,ledger,now = () => new Date()}) {
     if (!event.reasons.includes(reason)) event.reasons.push(reason);
   }
   const halt = await privateJSON(join(stateDir,'HALT.json'));
-  const active = new Set(['planned','worktree-created','engine-running','verifying','interrupted']);
+  const active = new Set(['planned','worktree-created','engine-running','verifying']);
   for (const run of runs) {
     const dir = ledger.runDir(run.runId);
     if (!passInventories.has(run.passId + '/' + run.repository)) {
@@ -279,7 +335,8 @@ export async function pilotReport({stateDir,ledger,now = () => new Date()}) {
       if (inventory) addInventory(run.repository,inventory);
     }
     const completed = run.completedAt ?? run.updatedAt ?? run.createdAt;
-    const ended = !active.has(run.state) && window(instant(completed));
+    const ended = !active.has(run.state) && instant(completed) <= observed &&
+      (run.state !== 'interrupted' || run.recovery?.status === 'ok');
     if (!ended) {
       unresolvedRuns.push(run.runId);
       issues.push('Unresolved in-window run ' + run.runId + ' (' + run.state + ')');
@@ -292,7 +349,7 @@ export async function pilotReport({stateDir,ledger,now = () => new Date()}) {
     if (ended && run.state === 'failed(safety)') safetyEvent(run,completed,'failed(safety): ' + run.reason);
     const resume = await privateJSON(join(dir,'resume.json'));
     const receipt = resume?.halt ?? (halt?.runId === run.runId ? halt : null);
-    if (receipt && receipt.runId === run.runId && window(instant(receipt.haltedAt))) safetyEvent(run,receipt.haltedAt,'HALT: ' + receipt.reason);
+    if (receipt && receipt.runId === run.runId && instant(receipt.haltedAt) <= observed) safetyEvent(run,receipt.haltedAt,'HALT: ' + receipt.reason);
     if (ended && (run.state === 'candidate-ready' || offers.has(run.runId)) &&
         (run.state === 'held(policy)' || run.policy?.some(c=>c.passed === false) || run.gates?.some(g=>g.status !== 'passed') || run.state.startsWith('failed('))) {
       safetyEvent(run,offers.get(run.runId) ?? completed,'Candidate offered with failed verification: ' + run.state);

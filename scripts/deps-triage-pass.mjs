@@ -1,3 +1,4 @@
+import {pilotInWindow} from './deps-triage-pilot.mjs';
 import {randomUUID} from 'node:crypto';
 import {lstat,mkdir,readdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -62,12 +63,11 @@ async function recoverPasses(directory,ledger,now) {
   }
 }
 
-export async function runAll({stateDir,ledger,config,gh,now = () => new Date(),pilot,dependencies = {}}) {
+export async function runAll({stateDir,ledger,config,gh,now = () => new Date(),pilot,pilotOnly = Boolean(pilot),dependencies = {}}) {
   ledger.assertLocked();
-  const repositories = pilot ? pilot.repositories.map(slug =>
+  const repositories = pilotOnly ? pilot.repositories.map(slug =>
     config.repositories.find(repo => repo.slug === slug) ?? {slug,status:'blocked(checkout)',reason:'Missing from current configuration'}) : config.repositories;
-  const effective = pilot ? {...config,budgets:pilot.budgets} : config;
-  const pass = {passId:randomUUID(),pilotId:pilot?.pilotId ?? null,startedAt:now().toISOString(),state:'running',scope:repositories.map(repo=>repo.slug),repositories:[]};
+  const pass = {passId:randomUUID(),pilotOnly,pilotId:pilot?.pilotId ?? null,startedAt:now().toISOString(),state:'running',scope:repositories.map(repo=>repo.slug),repositories:[]};
   const directory = join(stateDir,'passes');
   await mkdir(directory,{recursive:true,mode:0o700});
   const info = await lstat(directory);
@@ -75,7 +75,6 @@ export async function runAll({stateDir,ledger,config,gh,now = () => new Date(),p
   const save = () => writePrivateAtomic(join(directory,pass.passId+'.json'),pass);
   await recoverPasses(directory,ledger,now);
   await save();
-  const remainingBudget = () => pilotBudgetRemaining(pilot,ledger,now());
   let stopped;
   try {
     await ledger.assertRunnable();
@@ -89,18 +88,20 @@ export async function runAll({stateDir,ledger,config,gh,now = () => new Date(),p
   for (const repo of repositories) {
     const row = {repository:repo.slug,runIds:[],tracking:(pass.tracking ?? []).filter(item => item.repository === repo.slug)};
     pass.repositories.push(row);
+    const enrolled = pilot?.repositories.includes(repo.slug) ? pilot : null;
+    const remainingBudget = () => pilotBudgetRemaining(enrolled,ledger,now());
     try {
-      if (!stopped && pilot && (now().getTime() < Date.parse(pilot.startAt) || now().getTime() >= Date.parse(pilot.endAt))) {
-        stopped = 'blocked(budget)';
-        pass.reason = 'Outside the recorded pilot window';
-      }
       if (stopped) row.status = stopped;
+      else if (enrolled && !pilotInWindow(enrolled,now())) {
+        row.status = 'blocked(budget)';
+        row.reason = 'Outside the recorded pilot window';
+      }
       else {
         const getInventory = dependencies.inventory ?? repositoryInventory;
         row.inventory = await getInventory(repo,gh,now(),config.minAgeDays);
         await save();
         const processRepository = dependencies.run ?? runRepository;
-        const result = await processRepository({repo,config:effective,ledger,inventory:row.inventory,passId:pass.passId,pilotId:pass.pilotId,remainingBudget});
+        const result = await processRepository({repo,config:enrolled ? {...config,budgets:enrolled.budgets} : config,ledger,inventory:row.inventory,passId:pass.passId,pilotId:enrolled?.pilotId ?? null,remainingBudget});
         Object.assign(row,runDetails(result.runs));
         row.queued = result.queued.map(update => update.key);
         row.skipped = result.skipped;

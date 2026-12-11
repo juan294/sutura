@@ -28,13 +28,12 @@ export async function snapshotRemote(checkout) {
   return parseRefs(stdout);
 }
 
-export function remoteViolations(before, after, commits) {
+export function remoteViolations(before, after, commits, branch) {
   const created = new Set(commits);
   const violations = [];
   for (const [ref, sha] of Object.entries(after)) {
-    if (ref.startsWith('refs/heads/deps/') || created.has(sha)) {
-      const change = before[ref] === sha ? 'already present' : 'observed after run';
-      violations.push(ref + ' at ' + sha + ' (' + change + ')');
+    if (before[ref] !== sha && ((branch && ref === 'refs/heads/' + branch) || created.has(sha))) {
+      violations.push(ref + ' at ' + sha + ' (observed after run)');
     }
   }
   return violations;
@@ -131,8 +130,11 @@ function resolutions(path, input, update) {
 function gitReader(worktree, execute) {
   return async (...args) => {
     const command = ['git', '--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', 'diff.external=', ...args];
-    const result = await execute(command, { cwd: worktree, timeoutMs: 60_000 });
-    if (result.code !== 0 || result.timedOut) throw Error('git ' + args[0] + ' failed: ' + (result.stderr || result.code));
+    let result;
+    try { result = await execute(command, { cwd: worktree, timeoutMs: 60_000 }); }
+    catch (error) { throw Object.assign(new Error('Verifier unavailable: ' + error.message, {cause:error}), {attemptChargeable:false}); }
+    if (result.timedOut) throw Object.assign(new Error('Verifier git ' + args[0] + ' timed out'), {attemptChargeable:false});
+    if (result.code !== 0) throw Error('git ' + args[0] + ' failed: ' + (result.stderr || result.code));
     return result.stdout;
   };
 }
@@ -188,7 +190,7 @@ export function dependencyProof(git, resolveActionPin) {
   };
 }
 
-async function runGates(gates, execute, cwd, runDir) {
+export async function runGates(gates, execute, cwd, runDir) {
   const results = [];
   for (const { name, command, timeoutMinutes } of gates) {
     if (!/^[a-z\d][\w .:-]*$/iu.test(name)) throw Error('Invalid gate log name');
@@ -200,13 +202,13 @@ async function runGates(gates, execute, cwd, runDir) {
     try {
       result = await execute(command, { cwd, timeoutMs, signal: controller.signal });
     } catch (error) {
-      result = { code: null, stderr: error.message };
+      result = { code: null, unavailable:true, stderr: error.message };
     } finally {
       clearTimeout(timer);
     }
     const durationMs = Math.round(performance.now() - start);
     const timedOut = controller.signal.aborted || result.timedOut;
-    const status = timedOut ? 'timeout' : result.code === 0 ? 'passed' : 'failed';
+    const status = timedOut ? 'timeout' : result.unavailable ? 'unavailable' : result.code === 0 ? 'passed' : 'failed';
     const log = join(runDir, 'gates', name + '.log');
     await writePrivateAtomic(log, { command, status, code: result.code, durationMs, stdout: result.stdout ?? '', stderr: result.stderr ?? '' });
     results.push({ name, status, code: result.code, durationMs, log });
@@ -234,22 +236,25 @@ function hasPrivateResolution(lock) {
   return false;
 }
 
+export async function exactCandidate(execute, worktree, branch, expectedSha) {
+  const read = gitReader(worktree, execute);
+  return (await read('rev-parse', 'HEAD')).trim() === expectedSha &&
+      (await read('symbolic-ref', '--short', 'HEAD')).trim() === branch &&
+      !(await read('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'));
+}
+
 export async function verifyRun({ worktree, branch, baseSha, expectedSha, updates, outcomes, gates, runDir, runClass = 'routine', execute, beforeGates, executeGate = execute, resolveActionPin = resolvePublishedPin }) {
   const result = { state: 'failed(incomplete)', candidateSha: null, commits: [], changedFiles: [], outsideManifests: [], policy: [], gates: [] };
   const git = gitReader(worktree, execute);
-  const fail = (state, reason) => ({ ...result, state, reason });
-  async function exactCandidate(read) {
-    return (await read('rev-parse', 'HEAD')).trim() === result.candidateSha &&
-      (await read('symbolic-ref', '--short', 'HEAD')).trim() === branch &&
-      !(await read('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'));
-  }
+  const fail = (state, reason, attemptChargeable = true) => ({ ...result, state, reason, attemptChargeable });
+
   try {
     if (!shaPattern.test(baseSha)) throw Error('Expected a full base commit SHA');
     result.candidateSha = (await git('rev-parse', 'HEAD')).trim();
     if (!shaPattern.test(expectedSha) || expectedSha !== result.candidateSha) throw Error('Candidate HEAD differs from the frozen SHA');
     const range = baseSha + '..' + result.candidateSha;
     result.commits = (await git('rev-list', '--reverse', range, '--')).trim().split('\n').filter(Boolean);
-    if (!await exactCandidate(git)) return fail('failed(dirty-worktree)', 'Branch, HEAD or worktree differs from the candidate');
+    if (!await exactCandidate(execute,worktree,branch,result.candidateSha)) return fail('failed(dirty-worktree)', 'Branch, HEAD or worktree differs from the candidate');
     await git('merge-base', '--is-ancestor', baseSha, result.candidateSha);
     const claims = outcomesByKey(updates, outcomes, runClass);
     const decline = outcomes.find(row => row.outcome === 'declined');
@@ -293,19 +298,20 @@ export async function verifyRun({ worktree, branch, baseSha, expectedSha, update
       await beforeGates?.();
       result.gates = await runGates(gates, executeGate, worktree, runDir);
     } catch (error) {
-      return fail('failed(gates)', error.message);
+      return fail('failed(gates)', error.message, false);
     }
-    const failed = result.gates.some(gate => gate.status !== 'passed');
+    if (result.gates.some(gate => gate.status !== 'passed')) {
+      return fail('failed(gates)', 'One or more gates failed', result.gates.some(gate => gate.status === 'failed'));
+    }
     try {
-      if (!await exactCandidate(gitReader(worktree, executeGate)) && !failed) {
+      if (!await exactCandidate(executeGate,worktree,branch,result.candidateSha)) {
         return fail('failed(dirty-worktree)', 'A gate changed the worktree, branch, or HEAD');
       }
     } catch (error) {
-      if (!failed) return fail('failed(incomplete)', 'Final gate worker inspection failed: ' + error.message);
+      return fail('failed(incomplete)', 'Final gate worker inspection failed: ' + error.message, false);
     }
-    if (failed) return fail('failed(gates)', 'One or more gates failed');
     return { ...result, state: 'candidate-ready' };
   } catch (error) {
-    return fail('failed(incomplete)', error.message);
+    return fail('failed(incomplete)', error.message, error.attemptChargeable ?? true);
   }
 }

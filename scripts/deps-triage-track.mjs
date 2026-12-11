@@ -75,6 +75,11 @@ async function integrationProof(git, run, head) {
   return null;
 }
 
+async function localIntegrationTip(git, branch) {
+  try { return await git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch + '^{commit}'); }
+  catch (error) { if (error.code === 1) return null; throw error; }
+}
+
 async function available(run, git) {
   if (!run.creation || run.cleanup?.status === 'removed' || terminal.has(run.tracking?.state)) return false;
   const info = await entry(run.creation.path);
@@ -151,6 +156,14 @@ export async function trackCandidates({ config, ledger, now = () => new Date() }
         ctx.head ??= fetchBase(repo);
         const head = await ctx.head;
         let tracking = await integrationProof(ctx.git, run, head);
+        if (!tracking) {
+          ctx.localTip ??= localIntegrationTip(ctx.git,repo.integrationBranch);
+          const tip = await ctx.localTip;
+          if (tip && tip !== head && await ancestor(ctx.git,run.baseSha,tip)) {
+            const local = await integrationProof(ctx.git,run,tip);
+            if (local) tracking = {state:'awaiting-push',reason:local.reason,localIntegrationSha:tip};
+          }
+        }
         if (!tracking) {
           const newer = await replacement(run, runs, ctx.git, availability);
           if (newer) tracking = { state: 'superseded', reason: 'Newer verified candidate covers every applied update', supersededBy: newer };

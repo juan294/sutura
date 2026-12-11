@@ -108,3 +108,21 @@ The private local-integration/original-state archive preserves all 66 state file
 ## Phase 5 hosted decision pending
 
 At local implementation closeout, the requested repository scope for a hosted pause had not been confirmed. No hosted variable was changed and no pause decision record was created. The future failed-CI skip observation can only be verified after an authorized pause and an actual failed run. Sutura remains under its separate publication lockdown.
+
+## Validation repairs on the local integration branch
+
+The repair starts from `d3a81fc`. The three trial runs consumed $1.2240418 in measured API-equivalent usage. None reached `candidate-ready`. On reinspection, all three trial worktree receipts recorded removal, and the paths and branches were absent. Six historical `needs-owner` marks were still present. The repair preserves those trial results.
+
+| Finding | Disposition |
+| --- | --- |
+| VAL-01 | Concurrent checkout activity is recorded separately. A failed remote inspection withholds the candidate. A run-attributable remote write triggers the safety halt. |
+| VAL-02 | Waiting candidates hold their exact applied update keys. Tracking checks local integration before supersession and waits for remote confirmation to award credit. |
+| VAL-03 | The base-control command uses the selected repository's full gate profile and zero engine budget. Pilot enrollment requires a live verified candidate for each repository and saves its provenance. Live qualification remains open. |
+| VAL-04 | Docker readiness is checked before worktree creation. Infrastructure failures preserve the retry allowance and retain measured usage. Historical marks require an explicit owner decision. |
+| VAL-05 | Unscoped manual passes cover the configured fleet. Only enrolled work within the pilot window uses pilot budgets. Expired pilot records remain reportable. |
+| VAL-06 | Recovered interruptions and completions beyond the cutoff can resolve runs that started in the window. Unknown spend remains unknown. Integration credit still uses the fixed window. |
+| VAL-07 | A policy hold counts toward the retry limit and, for an update observed on a red PR, the S2 denominator. |
+| VAL-08 | The controller preserves the engine result after worker loss, distinguishes unavailable checks from ordinary failures, records completed gates and replaces a dead worker for later checks. |
+| VAL-13 | Ledger discovery ignores unrelated filenames while retaining validation of recognized run records. |
+
+The full PTY check stays in the gate list. The pilot, scheduler and hosted pause each retain their existing owner gate. The remaining validation findings are recorded in the private validation report.

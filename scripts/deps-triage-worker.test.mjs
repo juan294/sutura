@@ -69,6 +69,9 @@ async function fixture(t, { localGit } = {}) {
       }
       if (command[0] === 'rm') { state.instance = null; return id; }
       if (command[0] === 'exec') {
+        if (command.includes('expire-instance')) { state.instance = null; throw Error('Fixture container stopped'); }
+        if (!state.instance) throw Error('Fixture container unavailable');
+        if (command.includes('ordinary-failure')) throw Error('Package check failed');
         if (command.includes('hang')) return undefined;
         if (command.includes('test-nul')) return Buffer.from('one\0two\0');
         if (command.includes('bundle') && command.includes('create')) return Buffer.from([0, 0x80, 0xff, 10]);
@@ -131,6 +134,7 @@ test('timeout stops the entire owned container including descendants', { timeout
   const worker = await startWorker(args, { launch });
   const result = await worker.execute(['hang'], { timeoutMs: 10 });
   assert.equal(result.timedOut, true);
+  assert.match(worker.failure, /timed out/);
   assert.equal(state.instance, null);
   await assert.rejects(worker.execute(['echo', 'later']), /closed|removed/iu);
 });
@@ -205,4 +209,14 @@ test('rejects malformed repository slugs before starting Docker', { timeout: 300
     await assert.rejects(startWorker({ ...args, repo: { ...args.repo, slug } }, { launch }), /slug/iu);
   }
   assert.equal(state.commands.length, 0);
+});
+
+test('Docker process loss differs from a nonzero command exit in a running worker', async t => {
+  const { args, launch } = await fixture(t);
+  const worker = await startWorker(args,{launch});
+  const ordinary = await worker.execute(['ordinary-failure']);
+  assert.equal(ordinary.code,1);
+  assert.equal(worker.failure,undefined);
+  await assert.rejects(worker.execute(['expire-instance']),/worker unavailable/i);
+  assert.match(worker.failure,/unavailable/i);
 });

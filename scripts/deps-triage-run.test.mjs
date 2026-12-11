@@ -96,7 +96,7 @@ async function setup(t, scenario = 'happy') {
     }
     return { raw, code: scenario === 'remote-budget' ? 1 : 0 };
   }
-  const dependencies = { startWorker, runEngine, openRegistryBridge: async () => Object.assign(async () => {}, { url: 'http://127.0.0.1:4873/' }) };
+  const dependencies = { preflightWorker: async () => {}, startWorker, runEngine, openRegistryBridge: async () => Object.assign(async () => {}, { url: 'http://127.0.0.1:4873/' }) };
   const run = (updates = input) => runRoutine({ repo, config, ledger, dependencies, inventory: {
     repository: slug, status: 'ok', observedAt: new Date().toISOString(),
     pullRequests: [{ number: 1, checkState: 'red', failingChecks: ['before'], updateKeys: updates.map(u => u.key) }], updates
@@ -108,6 +108,11 @@ test('routine candidate, report, and ownership match the isolated verified commi
   const f = await setup(t);
   const run = await f.run();
   assert.equal(run.state, 'candidate-ready', run.reason);
+  const {gateProfile} = await import('./deps-triage-run.mjs');
+  assert.equal(run.qualification.profile,gateProfile(f.repo));
+  assert.equal(run.qualification.nativeEngine,false);
+  assert.equal(run.qualification.nativeWorker,false);
+  assert.equal(run.qualification.auth,null);
   const receipt = run.creation;
   assert.equal(await f.git(receipt.path, 'rev-parse', 'HEAD'), run.candidateSha);
   assert.equal(Number(await f.git(receipt.path, 'rev-list', '--count', receipt.baseSha + '..HEAD')), 2);
@@ -302,4 +307,132 @@ test('pilot allowance is checked again after installation before any engine requ
   assert.equal(run.pilotId,'fixture-pilot');
   assert.equal(f.observed.engines,0);
   assert.deepEqual(f.observed.closed.sort(),f.observed.workers.map(w=>w.dir).sort());
+});
+
+test('existing remote deps ref and concurrent primary edits never create a safety incident', bounded, async t => {
+  const f = await setup(t);
+  await f.git(f.repo.checkout,'push','origin','HEAD:refs/heads/deps/preexisting');
+  const engine = f.dependencies.runEngine;
+  f.dependencies.runEngine = async args => {
+    await writeFile(join(f.repo.checkout,'concurrent-owner-edit'),'owner work');
+    return engine(args);
+  };
+  const run = await f.run();
+  assert.equal(f.observed.engines,1);
+  assert.notEqual(run.state,'failed(safety)');
+  assert.equal((await f.ledger.status()).halt,null);
+  assert.ok(run.primaryChanged);
+  assert.equal(await readFile(join(f.repo.checkout,'concurrent-owner-edit'),'utf8'),'owner work');
+});
+
+test('unavailable remote assurance withholds even a verified candidate without charging a retry', bounded, async t => {
+  const f = await setup(t);
+  const {snapshotRemote} = await import('./deps-triage-verify.mjs');
+  let reads = 0;
+  f.dependencies.snapshotRemote = async path => {
+    if (++reads === 2) throw Error('Fixture remote unavailable');
+    return snapshotRemote(path);
+  };
+  const run = await f.run();
+  assert.equal(run.state,'failed(incomplete)');
+  assert.equal(run.attemptChargeable,false);
+  assert.match(run.reason,/remote unavailable/i);
+  assert.equal((await f.ledger.status()).halt,null);
+  assert.equal(await f.git(run.creation.path,'rev-parse','HEAD'),run.baseSha);
+  assert.ok(run.withheldBundle);
+});
+
+test('dead author worker preserves measured engine result, cost, and withheld state', bounded, async t => {
+  const f = await setup(t);
+  f.dependencies.runEngine = async ({worker}) => {
+    worker.failure = 'Worker command timed out';
+    worker.execute = () => { throw Error('Read dead author worker'); };
+    return {code:1,raw:{subtype:'error_max_turns',is_error:true,total_cost_usd:0.31}};
+  };
+  const run = await f.run();
+  assert.equal(run.state,'failed(budget)');
+  assert.equal(run.attemptChargeable,false);
+  assert.match(run.workerFailure,/timed out/);
+  assert.equal(run.engineSubtype,'error_max_turns');
+  assert.equal(run.costUsd,0.31);
+  assert.equal(await f.git(run.creation.path,'rev-parse','HEAD'),run.baseSha);
+});
+
+test('gate transport error discards its worker and the next gate runs on a fresh instance', bounded, async t => {
+  const f = await setup(t);
+  const start = f.dependencies.startWorker;
+  f.repo.gates = [{name:'first',command:['break-transport'],timeoutMinutes:1},...f.repo.gates];
+  f.dependencies.startWorker = async args => {
+    const worker = await start(args);
+    const execute = worker.execute;
+    worker.execute = async (argv,options) => {
+      if (argv[0] === 'break-transport') { worker.failure = 'Fixture transport failed'; throw Error(worker.failure); }
+      if (worker.failure) throw Error('Dead instance reused');
+      return execute(argv,options);
+    };
+    return worker;
+  };
+  const run = await f.run();
+  assert.equal(run.state,'failed(gates)');
+  assert.equal(run.attemptChargeable,false);
+  assert.deepEqual(run.gates.map(g => g.status),['unavailable','passed']);
+  assert.ok(f.observed.workers.some(w => w.role === 'verify-2'));
+  assert.equal(await f.git(run.creation.path,'rev-parse','HEAD'),run.baseSha);
+  assert.ok(run.withheldBundle);
+});
+
+test('failed Docker preflight creates neither a branch nor a worktree', bounded, async t => {
+  const f = await setup(t);
+  f.dependencies.preflightWorker = async () => { throw Error('Fixture daemon unavailable'); };
+  const run = await f.run();
+  assert.equal(run.state,'failed(incomplete)');
+  assert.equal(run.attemptChargeable,false);
+  assert.match(run.reason,/daemon unavailable/);
+  assert.equal(run.creation,undefined);
+  assert.equal(f.observed.workers.length,0);
+  assert.equal(await f.git(f.repo.checkout,'branch','--list','deps/*'),'');
+});
+
+test('completed verification gates remain visible if verifier teardown fails', bounded, async t => {
+  const f = await setup(t);
+  const start = f.dependencies.startWorker;
+  f.dependencies.startWorker = async args => {
+    const worker = await start(args);
+    const close = worker.close;
+    worker.close = async () => {
+      await close();
+      if (args.role === 'verify-1') throw Error('Fixture teardown unavailable');
+    };
+    return worker;
+  };
+  const run = await f.run();
+  assert.equal(run.state,'failed(incomplete)');
+  assert.equal(run.attemptChargeable,false);
+  assert.match(run.reason,/teardown unavailable/);
+  assert.deepEqual(run.gates.map(g => g.status),['passed']);
+  assert.ok(run.withheldBundle);
+});
+
+test('all-green base controls expose the gate receipts if a gate dirties the checkout', bounded, async t => {
+  const f = await setup(t);
+  const run = await f.run();
+  const runDir = f.ledger.runDir(run.runId);
+  const {runWorkerGates} = await import('./deps-triage-run.mjs');
+  await assert.rejects(runWorkerGates({repo:f.repo,runId:run.runId,runDir,branch:run.branch,baseSha:run.baseSha,
+    seedBundle:join(runDir,'seed.bundle'),dependencies:f.dependencies,gates:[{name:'write',timeoutMinutes:1,
+      command:[process.execPath,'-e','require("fs").writeFileSync("oops","changed")']}]}), error => {
+    assert.match(error.message,/worktree|HEAD/i);
+    assert.deepEqual(error.gates.map(g => g.status),['passed']);
+    return true;
+  });
+});
+
+test('provider 429 preserves measured spend and the retry allowance', bounded, async t => {
+  const f = await setup(t);
+  f.dependencies.runEngine = async () => ({code:1,raw:{api_error_status:429,is_error:true,subtype:'error_during_execution',total_cost_usd:0.19}});
+  const run = await f.run();
+  assert.equal(run.state,'failed(engine-output)');
+  assert.equal(run.attemptChargeable,false);
+  assert.equal(run.costUsd,0.19);
+  assert.equal((await f.ledger.readUpdates(slug))[input[0].key],undefined);
 });

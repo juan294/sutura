@@ -64,3 +64,39 @@ test('major prompt instructs one bounded migration and the major schema admits a
   assert.deepEqual(decline.properties.outcome.enum, ['declined']);
   assert.ok(variants.some(item => item.properties.outcome.enum.includes('applied')));
 });
+
+test('the tool explains a destroyed timed-out worker to the engine', async () => {
+  const {workerRequest} = await import('./deps-triage-engine.mjs');
+  const response = await workerRequest({id:1,method:'tools/call',params:{name:'exec',arguments:{argv:['test']}}},
+    async () => ({code:null,timedOut:true,stdout:'partial check',stderr:''}));
+  const output = JSON.parse(response.result.content[0].text);
+  assert.equal(output.timedOut,true);
+  assert.match(output.stderr,/timed out/);
+  assert.equal(output.stdout,'partial check');
+});
+
+test('engine qualification recognizes only the PATH claude or its canonical equivalent', async t => {
+  const {mkdtemp,writeFile,symlink,rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(),'triage-cli-identity-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const executable = join(dir,'versioned-cli');
+  await writeFile(executable,'fixture',{mode:0o700});
+  await symlink(executable,join(dir,'claude'));
+  await writeFile(join(dir,'fixture-engine'),'fixture',{mode:0o700});
+  const {claudeExecutable} = await import('./deps-triage-engine.mjs');
+  const canonical = await claudeExecutable('claude',dir);
+  assert.ok(canonical?.endsWith('/versioned-cli'));
+  assert.equal(await claudeExecutable(executable,dir),canonical);
+  assert.equal(await claudeExecutable(join(dir,'fixture-engine'),dir),null);
+});
+
+test('explicit rate limits and provider outages are operational while budget exhaustion remains substantive', () => {
+  for (const status of [429,500,502,503,504]) {
+    const verdict = interpretEngine({api_error_status:status,is_error:true,subtype:'error_during_execution'},1,false);
+    assert.equal(verdict.attemptChargeable,false);
+    assert.match(verdict.reason,new RegExp(String(status)));
+  }
+  assert.notEqual(interpretEngine(capture('budget'),1,false).attemptChargeable,false);
+});

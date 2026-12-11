@@ -183,3 +183,79 @@ test('the first terminal record freezes its completion timestamp',async t=>{
   await assert.rejects(ledger.updateRun(run.runId,{completedAt:'2026-12-10'}),/immutable/);
   assert.equal((await ledger.updateRun(run.runId,{cleanup:{status:'retained'}})).completedAt,saved.completedAt);
 });
+
+test('infrastructure failures preserve attributed attempts and the existing owner block', async t => {
+  const { ledger, create } = await fixture(t);
+  const fail = async (reason,chargeable) => {
+    const run = await create();
+    return ledger.updateRun(run.runId, { state:'failed(incomplete)',reason,...(chargeable === undefined ? {} : {attemptChargeable:chargeable}) });
+  };
+  await fail('Docker unavailable', false);
+  await fail('base install failed', false);
+  assert.equal((await ledger.readUpdates(repository))[key],undefined);
+  await fail('legacy attempt',undefined);
+  await fail('engine candidate invalid',true);
+  await fail('verification worker unavailable', false);
+  const entry = (await ledger.readUpdates(repository))[key];
+  assert.deepEqual(entry.reasons,['legacy attempt','engine candidate invalid']);
+  assert.equal(entry.needsOwner,true);
+});
+
+test('two policy holds exhaust the allowance for each attempted version', async t => {
+  const { ledger, create } = await fixture(t);
+  for (let i=0;i<2;i++) {
+    const run = await create();
+    await ledger.updateRun(run.runId,{state:'held(policy)',attemptChargeable:true,reason:'mechanical check failed'});
+  }
+  await ledger.recover();
+  const entry = (await ledger.readUpdates(repository))[key];
+  assert.equal(entry.failedAttempts,2); assert.equal(entry.needsOwner,true);
+});
+
+test('stray files cannot disrupt run discovery or hide malformed run receipts', async t => {
+  const { ledger, stateDir, create } = await fixture(t);
+  const run = await create(), directory = join(stateDir,'runs');
+  await ledger.reserve(run.runId,4,10);
+  for (const name of ['.DS_Store','notes.txt']) await writeFile(join(directory,name),'unrelated');
+  await symlink('/missing',join(directory,'unrelated-link'));
+  assert.deepEqual((await ledger.listRuns()).map(r=>r.runId),[run.runId]);
+  assert.equal(await ledger.dailySpend(),4);
+  const bad = await create();
+  await rm(join(ledger.runDir(bad.runId),'run.json'));
+  await assert.rejects(ledger.listRuns(),/private regular file/);
+});
+
+test('planning state retains waiting candidates across restarts without overriding owner blocks', async t => {
+  const { ledger,stateDir } = await fixture(t);
+  const other = 'npm:lib@1.2.4';
+  const run = await ledger.createRun({repository,updates:[key,other]});
+  await ledger.updateRun(run.runId,{state:'candidate-ready',outcomes:[{key,outcome:'applied'},{key:other,outcome:'dropped',reason:'failed build'}]});
+  for (const state of ['candidate-ready','stale','blocked(tracking)','awaiting-push']) {
+    await ledger.updateRun(run.runId,{tracking:{state}});
+    const fresh = createLedger(stateDir);
+    const index = await fresh.readUpdates(repository);
+    assert.equal(index[key].pendingCandidate,run.runId);
+    assert.equal(index[other].pendingCandidate,undefined);
+    assert.equal((await fresh.readUpdates('example/other'))[key],undefined);
+  }
+  await ledger.updateRun(run.runId,{cleanup:{status:'retained'}});
+  assert.equal((await ledger.readUpdates(repository))[key].pendingCandidate,run.runId);
+  await ledger.updateRun(run.runId,{cleanup:{status:'removed'}});
+  assert.equal((await ledger.readUpdates(repository))[key]?.pendingCandidate,undefined);
+});
+
+test('the normal repository runner reports a waiting candidate without starting another attempt', async t => {
+  const { ledger, root } = await fixture(t);
+  const { runRepository } = await import('./deps-triage-run.mjs');
+  const update = {key,name:'lib',version:'1.2.3',class:'routine',ecosystem:'npm',pullRequests:[2]};
+  const first = await ledger.createRun({repository,updates:[update]});
+  await ledger.updateRun(first.runId,{state:'candidate-ready',outcomes:[{key,outcome:'applied'}]});
+  const result = await runRepository({repo:{slug:repository,checkout:join(root,'unused')},ledger,
+    config:{maxMajorsPerRun:1,budgets:{majorUsd:15,routineUsd:5,dailyUsd:30}},
+    inventory:{repository,observedAt:now().toISOString(),status:'ok',updates:[update],pullRequests:[{number:2}]}
+  });
+  assert.equal(result.runs[0].state,'no-change');
+  assert.equal(result.runs[0].reservation,undefined);
+  assert.deepEqual(result.skipped,[{key,reason:'pending-candidate'}]);
+  assert.equal(await ledger.dailySpend(),0);
+});

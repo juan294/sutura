@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
+import { constants } from 'node:fs';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
@@ -59,6 +60,10 @@ export function interpretEngine(raw, code, hasCommits) {
   if (!raw || typeof raw !== 'object') return {state:'failed(engine-output)'};
   const reason = raw.errors?.join('\n') || raw.result || raw.subtype;
   if (['error_max_budget_usd','error_max_turns'].includes(raw.subtype)) return {state:'failed(budget)',reason};
+  const status = raw.api_error_status;
+  if (status === 429 || (Number.isInteger(status) && status >= 500 && status < 600)) {
+    return {state:'failed(engine-output)',reason:'Engine service returned HTTP ' + status,attemptChargeable:false};
+  }
   if (raw.api_error_status === 401 || (raw.is_error && /not logged in|authentication failed|invalid authentication/i.test(reason))) return {state:'blocked(engine-auth)',reason};
   if (raw.permission_denials?.length && !hasCommits) return {state:'failed(permission-denied)',reason:'A tool was denied. Inspect the recorded permission_denials.'};
   if (code !== 0 || raw.is_error !== false || raw.subtype !== 'success') return {state:'failed(engine-output)',reason};
@@ -84,7 +89,12 @@ export async function workerRequest(request, execute, timeoutMs = 120_000) {
       return {jsonrpc:'2.0',id,error:{code:-32602,message:'Supply only an argv array for exec.'}};
     try {
       const r = await execute(argv,{cwd:'/work/repo',timeoutMs});
-      result = {isError:r.code !== 0,content:[{type:'text',text:JSON.stringify({exit:r.code,stdout:r.stdout.slice(-60000),stderr:r.stderr.slice(-8000)})}]};
+      const output = {exit:r.code,stdout:r.stdout.slice(-60000),stderr:r.stderr.slice(-8000)};
+      if (r.timedOut) {
+        output.timedOut = true;
+        output.stderr += '\nWorker command timed out. The worker has been stopped. Return your result.';
+      }
+      result = {isError:r.code !== 0 || r.timedOut === true,content:[{type:'text',text:JSON.stringify(output)}]};
     } catch (e) { result = {isError:true,content:[{type:'text',text:e.message}]}; }
   } else return {jsonrpc:'2.0',id,error:{code:-32601,message:'Method unavailable'}};
   return {jsonrpc:'2.0',id,result};
@@ -118,17 +128,36 @@ async function withBridge(execute, timeoutMs, callback) {
   }
 }
 
+export async function claudeExecutable(bin,path = process.env.PATH ?? '') {
+  for (const dir of path.split(delimiter).filter(isAbsolute)) {
+    const candidate = join(dir,'claude');
+    try {
+      await access(candidate,constants.X_OK);
+      if (!(await stat(candidate)).isFile()) continue;
+      const canonical = await realpath(candidate);
+      return bin === 'claude' || (isAbsolute(bin) && await realpath(bin) === canonical) ? canonical : null;
+    } catch (error) {
+      if (!['ENOENT','EACCES','ENOTDIR'].includes(error.code)) throw error;
+    }
+  }
+  return null;
+}
+
 export async function runEngine({config,cap,updates,worker,runDir,onStart,toolTimeoutMs = 120_000,runClass = 'routine'}) {
   const prompt = buildPrompt(updates,runClass);
   await writeFile(join(runDir,'prompt.md'),prompt,{mode:0o600});
   return withBridge(worker.execute,toolTimeoutMs,async (cwd,bridge) => {
     const env = {...engineEnv(),CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS:'0',MCP_TOOL_TIMEOUT:String(toolTimeoutMs+15_000)};
-    const status = await exec(config.bin,['auth','status','--json'],{cwd,env,timeout:15_000});
+    const executable = await claudeExecutable(config.bin,env.PATH);
+    const bin = executable ?? config.bin;
+    const status = await exec(bin,['auth','status','--json'],{cwd,env,timeout:15_000});
     const account = JSON.parse(status.stdout);
-    if (!account.loggedIn || account.authMethod !== 'claude.ai' || account.subscriptionType !== 'max') {
+    if (account.loggedIn !== true || account.authMethod !== 'claude.ai' || account.subscriptionType !== 'max') {
       return {code:1,raw:{subtype:'authentication_error',is_error:true,api_error_status:401,errors:['Claude Max login required'],total_cost_usd:0}};
     }
-    const child = spawn(config.bin,engineArgs({config,cap,bridge,prompt,runClass}),{cwd,env,stdio:['ignore','pipe','pipe'],timeout:Math.max(60*60_000,toolTimeoutMs+5*60_000)});
+    const auth = {loggedIn:true,authMethod:'claude.ai',subscriptionType:'max',executable};
+    await writePrivateAtomic(join(runDir,'engine-auth.json'),auth);
+    const child = spawn(bin,engineArgs({config,cap,bridge,prompt,runClass}),{cwd,env,stdio:['ignore','pipe','pipe'],timeout:Math.max(60*60_000,toolTimeoutMs+5*60_000)});
     const result = new Promise((resolve,reject) => {
       let stdout = '', stderr = '';
       child.stdout.setEncoding('utf8').on('data',chunk => {
@@ -145,7 +174,7 @@ export async function runEngine({config,cap,updates,worker,runDir,onStart,toolTi
       let raw;
       try { raw = JSON.parse(stdout); } catch { raw = {subtype:'invalid-output',is_error:true,errors:[stderr || 'Engine did not return JSON']}; }
       await writePrivateAtomic(join(runDir,'engine-result.json'),raw);
-      return {raw,code};
+      return {raw,code,auth};
     } finally { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
   });
 }

@@ -146,3 +146,38 @@ test('ledger status and pilot reporting remain available when the fleet config i
   assert.equal(await main(['status'],deps),0);
   await assert.rejects(main(['pilot','report'],deps),/pilot.*start|pilot record/i);
 });
+
+test('ordinary runs cover the fleet and charge enrolled repositories only during their pilot window',async t=>{
+  const {state,deps} = await fixture(t);
+  const {randomUUID} = await import('node:crypto');
+  const pilotId = randomUUID(), repositories = ['example/complete','example/second','example/third'];
+  await writeFile(join(state,'pilot.json'),JSON.stringify({
+    pilotId,startAt:'2026-12-01T00:00:00Z',endAt:'2026-12-22T00:00:00Z',repositories,
+    thresholds:{maxSafetyEvents:0,minIntegratedShare:0.5,maxMeanUsd:10,totalUsd:7},budgets:{dailyUsd:30,routineUsd:5,majorUsd:15},
+    baseline:repositories.map(repository=>({repository,inventory:{repository,status:'ok'},closed:[]}))
+  }),{mode:0o600});
+  const calls = [];
+  const passDependencies = {track:async()=>[],reconcile:async()=>{},notify:async()=>({ok:true}),
+    inventory:async repo=>({repository:repo.slug,status:'ok',updates:[],pullRequests:[]}),
+    run:async ({repo,pilotId,remainingBudget})=>{
+      calls.push([repo.slug,pilotId,await remainingBudget()]); return {runs:[],queued:[],skipped:[]};
+    }};
+  const run = now => main(['run','--all'],{...deps,now,passDependencies});
+  await run(deps.now);
+  assert.deepEqual(calls.splice(0),[['example/complete',pilotId,7],['example/missing',null,Infinity]]);
+  const after = ()=>new Date('2026-12-23');
+  await run(after);
+  assert.deepEqual(calls.splice(0),[['example/complete',null,Infinity],['example/missing',null,Infinity]]);
+  await assert.rejects(main(['run','--all','--pilot'],{...deps,now:after,passDependencies}),/window/i);
+  assert.deepEqual(calls,[]);
+  const {createLedger} = await import('./deps-triage-ledger.mjs');
+  const gh = async()=>JSON.stringify({data:{repository:{pullRequests:{nodes:[],pageInfo:{hasNextPage:false}}}}});
+  assert.equal(await main(['run','--repo','example/complete'],{...deps,now:after,gh}),0);
+  assert.equal((await createLedger(state).listRuns())[0].pilotId ?? null,null);
+});
+
+test('control via the CLI refuses unknown or blocked checkouts before touching Docker',async t=>{
+  const {deps} = await fixture(t);
+  await assert.rejects(main(['control','--repo','example/unknown'],deps),/configured slug/);
+  await assert.rejects(main(['control','--repo','example/missing'],deps),/checkout|ENOENT/i);
+});

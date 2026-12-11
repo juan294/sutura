@@ -188,3 +188,21 @@ test('a squash with owner edits recognizes a verified SHA-pinned action', bounde
   await f.track();
   assert.equal((await f.get(run)).tracking.state,'integrated-modified');
 });
+
+test('a local squash awaiting push keeps its original candidate open through supersession', bounded, async t => {
+  const f = await fixture(t);
+  const first = await f.candidate();
+  git(f.primary,'merge','--squash',first.branch); git(f.primary,'commit','-qm','owner integration');
+  await f.candidate();
+  f.advance(8*86400000);
+  await f.track();
+  const pending = await f.get(first);
+  assert.equal(pending.tracking.state,'awaiting-push');
+  assert.equal(pending.tracking.localIntegrationSha,git(f.primary,'rev-parse','refs/heads/develop'));
+  assert.equal(pending.cleanup,undefined);
+  f.push();
+  await f.track();
+  const integrated = await f.get(first);
+  assert.equal(integrated.tracking.state,'integrated-unchanged');
+  assert.equal(integrated.cleanup.status,'removed');
+});

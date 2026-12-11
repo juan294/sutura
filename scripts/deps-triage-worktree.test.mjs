@@ -109,3 +109,30 @@ test('cleanup verifies integration against the actual origin when an owner advan
   assert.equal((await finishRunWorktree(receipt, { candidateSha: f.baseSha })).status, 'removed');
   assert.equal(git(f.checkout, 'rev-parse', 'origin/develop'), tip);
 });
+
+test('base control tests the fetched base, records every gate, and leaves no candidate or reservation', async t => {
+  const {runBaseControl} = await import('./deps-triage-control.mjs');
+  const {createLedger} = await import('./deps-triage-ledger.mjs');
+  const f = await fixture(t);
+  const gates = [{name:'terminal',command:['npm','test'],timeoutMinutes:60}];
+  const repo = {...f.options.repo,status:'ready',gates};
+  const ledger = createLedger(join(f.root,'state'));
+  const unlock = await ledger.lock();
+  const [head,branch,status] = f.primaryState();
+  const result = await runBaseControl({repo,ledger,worktreeRoot:f.options.worktreeRoot},{
+    preflight:async()=>{},runGates:async options=>{
+      assert.equal(options.baseSha,f.baseSha);
+      assert.equal(git(f.checkout,'bundle','list-heads',options.seedBundle),f.baseSha+' refs/heads/'+options.branch);
+      assert.deepEqual(options.gates,gates);
+      return [{name:'terminal',status:'timeout'}];
+    }
+  });
+  await unlock();
+  assert.equal(result.state,'failed(gates)');
+  assert.equal(result.class,'base-control');
+  assert.equal(result.costUsd,0);
+  assert.equal(result.reservation,undefined);
+  assert.equal(result.cleanup.status,'removed');
+  assert.equal(git(f.checkout,'branch','--list','deps/*'),'');
+  assert.deepEqual(f.primaryState(),[head,branch,status]);
+});

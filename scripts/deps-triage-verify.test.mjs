@@ -140,7 +140,8 @@ test('compares trusted remote evidence even when a run commit appears under anot
   assert.ok(remoteViolations(before, after, [head]).some(item => item.includes('refs/heads/escaped')));
   await git('push', 'origin', 'develop:refs/heads/deps/unexpected');
   after = await snapshotRemote(args.worktree);
-  assert.ok(remoteViolations(before, after, [head]).some(item => item.includes('refs/heads/deps/unexpected')));
+  assert.ok(!remoteViolations(before, after, [head], 'deps/owned').some(item => item.includes('refs/heads/deps/unexpected')));
+  assert.ok(remoteViolations(before, after, [], 'deps/unexpected').some(item => item.includes('refs/heads/deps/unexpected')));
 });
 
 test('checks frozen SHA and immutable policy before starting a separate gate worker', bounded, async t => {
@@ -249,4 +250,12 @@ test('rejects a decline accompanied by any candidate commit or an applied claim 
   assert.equal((await verifyRun({ ...args, runClass: 'major', outcomes: [declined] })).state, 'failed(incomplete)');
   assert.equal((await verifyRun({ ...args, runClass: 'major', outcomes: [{ ...args.outcomes[0], citedPath }] })).state, 'failed(incomplete)');
   assert.equal((await verifyRun({ ...args, runClass: 'major' })).state, 'candidate-ready');
+});
+
+test('loss of the pristine verifier is operational and does not charge the update', bounded, async t => {
+  const { args } = await fixture(t, original, changed, [dep]);
+  const result = await verifyRun({...args,execute:async () => { throw Error('Fixture verifier lost'); }});
+  assert.equal(result.state,'failed(incomplete)');
+  assert.equal(result.attemptChargeable,false);
+  assert.match(result.reason,/Fixture verifier lost/);
 });

@@ -16,6 +16,7 @@ Prefix each command below with `pnpm run deps:triage --`.
 | --- | --- |
 | `inventory` | Read every configured repository and save dated inventories, including PR checks, exact update keys and cooldowns. |
 | `status` | Show the current lock, safety halt, run states, ownership and retained worktrees. |
+| `control --repo OWNER/REPO` | Run the configured install and full gate list against the fetched integration commit in the same Docker worker profile. The report records the base SHA, individual logs and cleanup. Engine usage is zero. |
 | `run --repo OWNER/REPO` | Attempt the eligible routine batch, then up to the configured number of majors, oldest PR first. Candidates share one base. |
 | `run --repo OWNER/REPO --class major` | Attempt eligible majors only. Use `--class routine` for the routine batch. |
 | `run --repo OWNER/REPO --update KEY` | Select one version-specific key from inventory. Cooldown, owner holds and budget checks still apply. |
@@ -34,23 +35,25 @@ Each run has `run.json`, `report.md` and available gate logs under `.sutura/deps
 | `candidate-ready` | Read the report and diff. Integrate through the consumer's normal local procedure if acceptable. |
 | `no-change` | Read the skipped, queued or dropped updates and their reasons. |
 | `declined` | Read the decision file cited for this version. A new version is considered separately. |
-| `needs-owner` | Two failed or dropped attempts exhausted the retry allowance for this update. Inspect both reasons before clearing it. |
+| `needs-owner` | Two update failures, policy holds or drops exhausted the retry allowance for this update. Inspect both reasons before clearing it. |
 | `interrupted` | Inspect the retained receipt. The next run reconciles verified resources. Use `finish` for an inspected worktree. |
 | `blocked(checkout)`, `blocked(inventory)` | Check the path, origin, GitHub authentication and captured provider error. Other repositories can continue. |
 | `blocked(engine-auth)` | Sign in interactively to the configured Claude Max account and verify `claude auth status`. |
 | `blocked(budget)`, `failed(budget)` | Check the reservation and measured usage. An unknown cost holds the reserved allowance. A CLI stop setting can be exceeded by the final model turn. |
 | `failed(permission-denied)` | Inspect the denied tool in the engine receipt. The configured execution boundary exposes only the assigned worker operation. |
 | `failed(engine-output)`, `failed(incomplete)`, `failed(dirty-worktree)`, `failed(import)` | Check the engine receipt, frozen candidate, cleanup evidence and worktree before deciding whether to retry. |
-| `failed(gates)` | Inspect each gate log and timeout. The candidate stays withheld. |
-| `held(policy)` | Review the mechanical checks and diff. The tool withholds the candidate. |
+| `failed(gates)` | Inspect each gate log and timeout. An unavailable worker is recorded separately from a check that returned a failure. The candidate stays withheld. |
+| `held(policy)` | Review the mechanical checks and diff. Each hold counts toward the version’s two-attempt allowance and, for a red PR, the pilot’s effectiveness denominator. |
 | `blocked(tracking)` | Check the recorded checkout, fetched integration ref and cleanup evidence for the candidate. The pass continues with the other repositories. |
 | `failed(safety)`, `blocked(recovery)` | Inspect the halt, remote snapshots, process identity and worker ownership. Preserve uncertain resources. Resolve the cause before resuming. |
 
-Tracking follows the configured remote integration branch. It records `integrated-unchanged`, `integrated-modified` or `superseded` when the evidence supports the classification. A candidate older than seven days can be `stale` and remains available for review. A terminal tracking decision is frozen. A subsequent owner edit, dirty checkout or mismatched identity retains that resource for inspection.
+The planner skips each version-specific update covered by a waiting candidate. The inventory includes its run ID. A local integration appears as `awaiting-push` until the fetched remote branch confirms it. During that interval the tool keeps the candidate available for tracking and skips another engine attempt for the same key. Tracking follows the configured remote integration branch. It records `integrated-unchanged`, `integrated-modified` or `superseded` when the evidence supports the classification. A candidate older than seven days can be `stale` and remains available for review. A terminal tracking decision is frozen. A subsequent owner edit, dirty checkout or mismatched identity retains that resource for inspection.
 
 ## Schedule and pilot
 
-Use `pilot start` to record three repositories, an immutable 21-day window, thresholds, budgets and an 88-day PR baseline. Use `pilot report` to inspect counts, times, spend and gaps over 48 hours. The interim report has no final verdict. The scheduled `run --all --pilot` requires a pilot record. Review each pass in `.sutura/deps-triage/passes/`.
+Before enrollment, run the base control for each repository and diagnose any failing gates using its individual logs. A timeout on both the base and candidate leaves the candidate withheld. Keep the configured checks in force while investigating. Each of the three repositories must produce a live `candidate-ready` run. Enrollment checks the matching integration branch, candidate commit, Docker engine receipt and passing gate commands and saves the three qualifying run IDs.
+
+Use `pilot start` to record three repositories, an immutable 21-day window, thresholds, budgets and an 88-day PR baseline. Use `pilot report` to inspect counts, times, spend and gaps over 48 hours. The interim report has no final verdict. The scheduled `run --all --pilot` visits only enrolled repositories and requires an open pilot window. Ordinary `run --all` visits all configured repositories. During the window, all manual and scheduled runs on enrolled repositories use the recorded pilot limits. At expiry, ordinary commands use the current configuration again. The immutable pilot record stays available for `pilot report`. A run admitted before expiry contributes its final status and usage once it finishes. Integrations still need evidence inside the window for credit. An interrupted run remains unresolved until recovery accounts for its resources. Unknown usage stays visible even after recovery. Review each pass in `.sutura/deps-triage/passes/`.
 
 | Command | Effect |
 | --- | --- |
@@ -65,4 +68,4 @@ The default pilot requires zero safety events (S1), at least 50% unchanged integ
 
 ## Execution boundary
 
-The trusted controller fetches, verifies and imports a frozen candidate. Dependency code, repair commands and verification gates execute as a non-root user in disposable workers with separate Git metadata, no host mounts or Docker socket, and networking disabled. A narrow bridge permits reads from the public npm registry. The worker's origin identifies the project and has a disabled push URL. Verification starts from the exported bundle and the controller checks the primary checkout and remote refs again. The owner retains control of integration and publication. Remote snapshots establish the state at observation time. OS isolation and the restricted engine tool set enforce the runtime boundary between observations.
+The trusted controller fetches, verifies and imports a frozen candidate. Dependency code, repair commands and verification gates execute as a non-root user in disposable workers with separate Git metadata, no host mounts or Docker socket, and networking disabled. A narrow bridge permits reads from the public npm registry. The worker's origin identifies the project and has a disabled push URL. Verification starts from the exported bundle and the controller checks the primary checkout and remote refs again. Concurrent changes in the primary checkout and unavailable remote observations are recorded separately from proven remote writes. Tool and infrastructure failures preserve the remaining attempt allowance. Historical counters can be cleared individually after owner review. The owner retains control of integration and publication. Remote snapshots establish the state at observation time. OS isolation and the restricted engine tool set enforce the runtime boundary between observations.

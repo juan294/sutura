@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from './deps-triage-config.mjs';
+import { loadPilot, pilotInWindow } from './deps-triage-pilot.mjs';
 import { skipReason } from './deps-triage-plan.mjs';
 import { repositoryInventory } from './deps-triage-inventory.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
@@ -33,6 +34,10 @@ export function formatInventory(inventory, attempts = {}) {
       const update = updates.get(key);
       const entry = attempts[key];
       const reason = skipReason(update,entry);
+      if (reason === 'pending-candidate') {
+        lines.push('    ' + key + ' pending candidate ' + entry.pendingCandidate);
+        continue;
+      }
       if (reason === 'declined') {
         lines.push('    ' + key + ' declined at ' + update.version + ' · ' + entry.citedPath);
         continue;
@@ -64,9 +69,9 @@ export async function main(args, {
     all:{type:'boolean'},pilot:{type:'boolean'},repo:{type:'string'},class:{type:'string'},update:{type:'string'},reason:{type:'string'},
   }});
   const flags = Object.keys(values);
-  const supported = {inventory:[],status:[],schedule:[],pilot:[],run:['repo','class','update','all','pilot'],finish:[],resume:['reason'],retry:['repo','update']};
+  const supported = {inventory:[],control:['repo'],status:[],schedule:[],pilot:[],run:['repo','class','update','all','pilot'],finish:[],resume:['reason'],retry:['repo','update']};
   if (!Object.hasOwn(supported,command) || flags.some(key => !supported[command].includes(key)) ||
-      positionals.length !== (['finish','schedule','pilot'].includes(command) ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | schedule probe|install|status|uninstall | pilot start|report | run --all [--pilot] | run --repo SLUG [--class routine|major] [--update KEY] | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
+      positionals.length !== (['finish','schedule','pilot'].includes(command) ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | schedule probe|install|status|uninstall | pilot start|report | control --repo SLUG | run --all [--pilot] | run --repo SLUG [--class routine|major] [--update KEY] | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
 
   if (values.all && (values.repo || values.update || values.class) || values.pilot && !values.all) throw Error('Cannot combine these run scopes');
   const action = positionals[0];
@@ -116,11 +121,13 @@ export async function main(args, {
         return cleanup.status === 'removed' ? 0 : 1;
       }
       config = await readConfig();
-      const pilot = command === 'run' ? await (await import('./deps-triage-pilot.mjs')).loadPilot(stateDir) : null;
+      const recordedPilot = command === 'run' ? await loadPilot(stateDir) : null;
+      const pilot = pilotInWindow(recordedPilot,now()) ? recordedPilot : null;
+      if (values.pilot && recordedPilot && !pilot) throw Error('Outside the recorded pilot window');
       if (values.pilot && !pilot) throw Error('Pilot missing. Run pilot start before the scheduled pass.');
       if (values.all) {
         const {runAll} = await import('./deps-triage-pass.mjs');
-        const pass = await runAll({stateDir,ledger,config,gh,now,pilot,dependencies:passDependencies});
+        const pass = await runAll({stateDir,ledger,config,gh,now,pilot,pilotOnly:values.pilot === true,dependencies:passDependencies});
         output(JSON.stringify({passId:pass.passId,state:pass.state,reason:pass.reason,tracking:pass.tracking,repositories:pass.repositories.map(({inventory,...row}) => row)},null,2));
         return pass.state === 'complete' ? 0 : 1;
       }
@@ -134,6 +141,12 @@ export async function main(args, {
       await ledger.assertRunnable();
       const { reconcileInterrupted } = await import('./deps-triage-recovery.mjs');
       await reconcileInterrupted(ledger);
+      if (command === 'control') {
+        const {runBaseControl} = await import('./deps-triage-control.mjs');
+        const result = await runBaseControl({repo,ledger,worktreeRoot:config.worktreeRoot});
+        output(renderRun(result));
+        return result.state === 'base-passed' && result.cleanup?.status === 'removed' ? 0 : 1;
+      }
       const inventory = await repositoryInventory(repo,gh,now(),config.minAgeDays);
       const { runRepository } = await import('./deps-triage-run.mjs');
       const {pilotBudgetRemaining} = await import('./deps-triage-pass.mjs');
@@ -146,9 +159,8 @@ export async function main(args, {
   }
   config = await readConfig();
   const observed = now();
-  const {loadPilot} = await import('./deps-triage-pilot.mjs');
   const pilot = await loadPilot(stateDir);
-  const inWindow = pilot && observed >= new Date(pilot.startAt) && observed < new Date(pilot.endAt);
+  const inWindow = pilotInWindow(pilot,observed);
   const day = observed.toISOString().slice(0, 10);
   const inventoryRoot = join(stateDir, 'inventory');
   const directory = join(inventoryRoot, day);

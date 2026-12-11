@@ -80,7 +80,7 @@ async function invoke(launch, argv, { input, sink, timeoutMs = 60_000, signal, l
     return { code, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), timedOut: stopReason === 'timeout' };
   } catch (error) {
     stop('failed');
-    if (stopReason === 'timeout') return { code: null, stdout: '', stderr: 'Worker timed out', timedOut: true };
+    if (stopReason === 'timeout') return { code: null, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') || 'Worker timed out', timedOut: true };
     throw error;
   } finally {
     clearTimeout(timer);
@@ -219,8 +219,17 @@ test "$(git rev-parse --verify FETCH_HEAD)" = "$2"
 git reset -q --hard FETCH_HEAD
 rm /tmp/seed.bundle`;
 
-export async function startWorker({ runId, runDir, repo, role = 'engine', branch, baseSha, seedBundle, image }, { launch = launchDocker } = {}) {
+export async function preflightWorker(image, { launch = launchDocker } = {}) {
   if (!imageId.test(image) && !/^[\w./:-]+@sha256:[a-f\d]{64}$/u.test(image)) throw new Error('Worker image must be pinned by digest or image ID');
+  const context = await control(launch, ['context', 'show']);
+  const { daemon, endpoint } = await inspectDaemon(launch, context);
+  const cmd = argv => control(launch, ['--context', context, ...argv]);
+  const imageInfo = JSON.parse(await cmd(['image', 'inspect', '--format', '{"Id":{{json .Id}},"Volumes":{{json (index .Config "Volumes")}}}', image]));
+  if (!imageId.test(imageInfo.Id) || Object.keys(imageInfo.Volumes ?? {}).length) throw new Error('Worker image missing or declares implicit volumes');
+  return {context, daemon, endpoint, imageInfo};
+}
+
+export async function startWorker({ runId, runDir, repo, role = 'engine', branch, baseSha, seedBundle, image }, { launch = launchDocker } = {}) {
   if (!/^[a-z\d][a-z\d_.-]*$/iu.test(runId) || !/^deps\/[a-z\d][a-z\d_.-]*$/iu.test(branch) || !/^[a-f\d]{40}$/u.test(baseSha)) {
     throw new Error('Invalid worker run, branch, or commit identity');
   }
@@ -232,11 +241,8 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
   const env = environment(repo.env);
   const seedInfo = await lstat(seedBundle);
   if (!seedInfo.isFile() || seedInfo.size > maxBundle) throw new Error('Seed bundle must be a bounded regular file');
-  const context = await control(launch, ['context', 'show']);
-  const { daemon, endpoint } = await inspectDaemon(launch, context);
+  const {context, daemon, endpoint, imageInfo} = await preflightWorker(image,{launch});
   const cmd = argv => control(launch, ['--context', context, ...argv]);
-  const imageInfo = JSON.parse(await cmd(['image', 'inspect', '--format', '{"Id":{{json .Id}},"Volumes":{{json (index .Config "Volumes")}}}', image]));
-  if (!imageId.test(imageInfo.Id) || Object.keys(imageInfo.Volumes ?? {}).length) throw new Error('Worker image missing or declares implicit volumes');
   const labels = { [ownerLabel + '.run']: runId, [ownerLabel + '.role']: role, [ownerLabel + '.token']: randomUUID() };
   const receipt = { runId, runDir, role, repository: repo.slug, name: `sutura-deps-${role}-${runId}`, context, endpoint, daemon, labels, imageId: imageInfo.Id,
     class: 'disposable', workdir: checkout, teardown: 'Remove the verified owned container after the run', state: 'allocating' };
@@ -246,6 +252,7 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
   try { await directory.sync(); } finally { await directory.close(); }
   let closePending;
   let closed = false;
+  let failure;
   function close() {
     closed = true;
     if (!closePending) closePending = closeRecordedWorker(runDir, role, { launch }).finally(() => { closePending = null; });
@@ -280,10 +287,19 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
       ensureOpen();
       const command = workerExecArgs(receipt, argv, options);
       let result;
-      try { result = await invoke(launch, command, { timeoutMs: options.timeoutMs, signal: options.signal }); }
-      catch (error) { await close(); throw error; }
+      try {
+        result = await invoke(launch, command, { timeoutMs: options.timeoutMs, signal: options.signal });
+        // Docker returns a nonzero exit for both workload failures and lost containers.
+        if (result.code !== 0 && !result.timedOut) {
+          const health = await invoke(launch,workerExecArgs(receipt,['/bin/true']),{timeoutMs:5000});
+          if (health.code !== 0 || health.timedOut) throw Error('Worker unavailable: ' + (health.stderr || result.stderr));
+        }
+      } catch (error) { failure = error.message; await close(); throw error; }
       // Killing the local docker CLI alone would leave the workload running.
-      if (result.timedOut) await close();
+      if (result.timedOut) {
+        failure = 'Worker command timed out';
+        await close();
+      }
       return result;
     }
     function spawn(argv) { ensureOpen(); return spawnWorkerCommand(receipt, argv, { launch }); }
@@ -303,7 +319,7 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
         throw error;
       } finally { await output.close(); }
     }
-    return { id, context, execute, spawn, exportBundle, close };
+    return { id, context, execute, spawn, exportBundle, close, get failure() { return failure; } };
   } catch (error) {
     try { await close(); }
     catch (cleanup) { throw new Error(`${error.message}; worker cleanup failed: ${cleanup.message}`, { cause: error }); }

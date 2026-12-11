@@ -40,16 +40,20 @@ function health(pid, host) {
   catch (error) { return error.code === 'ESRCH' ? 'dead' : 'unknown'; }
 }
 
+export function countsAsUpdateFailure(run) {
+  return run.state === 'held(policy)' || (run.state.startsWith('failed(') && run.attemptChargeable !== false);
+}
+
 // Run records are authoritative. A terminal record can be on disk before
 // updates.json if the process dies between the two atomic writes.
 function applyAttempts(index, run) {
   if (activeStates.has(run.state) || index.processed.includes(run.runId)) return false;
   const repo = index.repositories[run.repository] ??= {};
   const outcomes = new Map((run.outcomes ?? []).map(item => [item.key, item]));
+  const failed = countsAsUpdateFailure(run);
   for (const update of run.updates) {
     const key = typeof update === 'string' ? update : update.key;
     const outcome = outcomes.get(key);
-    const failed = run.state.startsWith('failed(');
     const dropped = ['candidate-ready', 'no-change', 'dropped'].includes(run.state) && outcome?.outcome === 'dropped';
     const declined = run.state === 'declined' && outcome?.outcome === 'declined';
     if (!failed && !dropped && !declined) continue;
@@ -114,7 +118,7 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
           unfinishedInitializations.push(join(runsDir, entry));
           continue;
         }
-        runs.push(await getRun(entry));
+        if (idPattern.test(entry)) runs.push(await getRun(entry));
       }
     }
     return { runs, unfinishedInitializations };
@@ -194,7 +198,19 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
     return updateRun(id, { reservation: { day, capUsd }, costUsd: null });
   }
   async function readUpdates(repo) {
-    return (await readIndex()).repositories[repo] ?? {};
+    const updates = (await readIndex()).repositories[repo] ?? {};
+    // Derive the hold from the authoritative receipts, including candidates
+    // created before this field existed, and release it after finish.
+    for (const run of await listRuns()) {
+      if (run.repository !== repo || run.state !== 'candidate-ready' || run.cleanup?.status === 'removed' ||
+          ['integrated-unchanged','integrated-modified','superseded'].includes(run.tracking?.state)) continue;
+      for (const outcome of run.outcomes ?? []) {
+        if (['applied','applied-with-fix'].includes(outcome.outcome)) {
+          (updates[outcome.key] ??= {}).pendingCandidate = run.runId;
+        }
+      }
+    }
+    return updates;
   }
   async function retry(repo, key) {
     requireLock();

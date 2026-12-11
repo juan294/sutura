@@ -21,14 +21,28 @@ const gh = async argv => {
     {number:9,user:{login:'someone',type:'User'},created_at:at(-96).toISOString(),closed_at:at(-48).toISOString(),updated_at:at(-48).toISOString()}
   ]);
 };
-async function fixture(t) {
+async function fixture(t,{qualified = true} = {}) {
   const stateDir = await mkdtemp(join(tmpdir(),'sutura-pilot-'));
   let hours = 0;
   const now = () => at(hours);
   const ledger = createLedger(stateDir,{now});
   const unlock = await ledger.lock();
   t.after(async () => { try { await unlock(); } finally { await rm(stateDir,{recursive:true,force:true}); } });
-  const config = {repositories:slugs.map(slug => ({slug,status:'ready'})),minAgeDays:3,budgets:{...budgets},pilot:{thresholds:{...thresholds}}};
+  const config = {repositories:slugs.map(slug => ({slug,status:'ready',checkout:join(stateDir,slug),integrationBranch:'develop',gates:[{name:'syntax',command:['node','--check','index.js']}]})),minAgeDays:3,budgets:{...budgets},pilot:{thresholds:{...thresholds}}};
+  const {gateProfile} = await import('./deps-triage-run.mjs');
+  if (qualified) for (const repo of config.repositories) {
+    const {runId} = await ledger.createRun({repository:repo.slug,updates:['npm:lib@2']});
+    await ledger.updateRun(runId,{state:'candidate-ready',creation:{checkout:repo.checkout,integrationBranch:'develop'},costUsd:1,
+      qualification:{profile:gateProfile(repo),nativeWorker:true,nativeEngine:true,auth:{loggedIn:true,authMethod:'claude.ai',subscriptionType:'max',executable:'/fixture/claude'}},candidateSha:'b'.repeat(40),
+      gates:[{name:'syntax',status:'passed'}]});
+    const dir = ledger.runDir(runId);
+    await writePrivateAtomic(join(dir,'engine-auth.json'),{loggedIn:true,authMethod:'claude.ai',subscriptionType:'max',executable:'/fixture/claude'});
+    await writePrivateAtomic(join(dir,'engine-result.json'),{subtype:'success',is_error:false,session_id:randomUUID(),total_cost_usd:1});
+    for (const role of ['engine','verify','verify-1']) {
+      await writePrivateAtomic(join(dir,'worker-' + role + '.json'),{state:'removed',role,id:'a'.repeat(64),runId,repository:repo.slug});
+    }
+    await writePrivateAtomic(join(dir,'gates','syntax.log'),{command:repo.gates[0].command,status:'passed'});
+  }
   const ctx = {stateDir,ledger,config,now,gh};
   const start = () => pilotStart(ctx);
   const report = () => pilotReport(ctx);
@@ -50,6 +64,7 @@ test('start captures a private immutable 21-day record with the closed PR lifeti
   assert.equal(attempts.filter(x => x.status === 'fulfilled').length,1);
   const pilot = await loadPilot(f.stateDir);
   assert.deepEqual(pilot.repositories,slugs);
+  assert.deepEqual(pilot.entryCandidates.map(r=>r.repository),slugs);
   assert.equal(pilot.endAt,at(21*24).toISOString());
   assert.equal(pilot.baseline[0].closed.length,1);
   assert.equal(pilot.baseline[0].closed[0].lifetimeDays,2);
@@ -227,4 +242,39 @@ test('latest cited decline and fix-free routine success exclude earlier failures
   assert.equal(report.S2.numerator,0);
   assert.equal(report.updates.find(row=>row.key===d.key).excluded,'cited decision');
   assert.equal(report.updates.find(row=>row.key===simple.key).excluded,'applied without fix');
+});
+
+test('enrollment requires a real verified candidate for each repository before it reads a baseline', async t => {
+  const f = await fixture(t,{qualified:false});
+  await assert.rejects(pilotStart({...f, gh:async () => { throw Error('unexpected baseline read'); }}), /candidate-ready.*fixture\/a/i);
+  assert.equal(await loadPilot(f.stateDir), null);
+});
+
+test('recovered interruptions and terminal runs crossing the window resolve while held policy counts as work', async t => {
+  const f = await fixture(t);
+  const pilot = await f.start(), u = update('held'), infra = update('infra');
+  await f.pass(pilot,0,[{repository:slugs[0],inventory:inventory([u,infra])}]);
+  f.time(503);
+  const stopped = await f.run(pilot,[infra],[],{state:'interrupted',costUsd:1,recovery:{status:'retained'}});
+  const late = await f.ledger.createRun({pilotId:pilot.pilotId,repository:slugs[0],updates:[u]});
+  await f.run(pilot,[infra],[],{state:'failed(incomplete)',attemptChargeable:false,costUsd:1});
+  f.time(505);
+  await f.ledger.updateRun(late.runId,{state:'held(policy)',costUsd:1});
+  assert.deepEqual((await f.report()).S1.unresolvedRuns,[stopped.runId]);
+  await f.ledger.updateRun(stopped.runId,{recovery:{status:'ok'}});
+  const report = await f.report();
+  assert.equal(report.S1.pass,true);
+  assert.equal(report.S2.denominator,1);
+  assert.equal(report.updates.find(row=>row.key===u.key).counted,true);
+  assert.equal(report.updates.find(row=>row.key===infra.key).counted,false);
+  assert.equal(report.S3.totalUsd,3);
+});
+
+test('a Docker fixture with a substituted engine cannot qualify a repository for enrollment',async t=>{
+  const f = await fixture(t);
+  const runs = await f.ledger.listRuns();
+  const run = runs.find(r=>r.repository===slugs[1]);
+  await f.ledger.updateRun(run.runId,{qualification:{...run.qualification,nativeEngine:false}});
+  await assert.rejects(f.start(),/candidate-ready.*fixture\/b/);
+  assert.equal(await loadPilot(f.stateDir),null);
 });
