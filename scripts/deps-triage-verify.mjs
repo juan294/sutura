@@ -7,7 +7,7 @@ import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
 const exec = promisify(execFile);
 const shaPattern = /^[a-f0-9]{40}$/;
-const lockfile = /(?:^|\/)(?:npm-shrinkwrap\.json|package-lock\.json|pnpm-lock\.yaml)$/;
+export const lockfile = /(?:^|\/)(?:npm-shrinkwrap\.json|package-lock\.json|pnpm-lock\.yaml)$/;
 const manifest = /(?:^|\/)package\.json$/;
 const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const sensitive = /(?:^|\/)(?:\.github|\.rpi|\.husky|\.claude|__tests__|tests?|spec)(?:\/|$)|(?:^|[/.])(?:test|spec)\.[^/]+$|policy|(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i;
@@ -53,22 +53,38 @@ export async function resolvePublishedPin({ name, version }) {
   return [...pins][0];
 }
 
-function outcomesByKey(updates, outcomes) {
+function outcomesByKey(updates, outcomes, runClass) {
   if (!Array.isArray(outcomes) || !Array.isArray(updates) || updates.length === 0 || outcomes.length !== updates.length) throw Error('Expected one outcome per input update');
+  if (runClass === 'major' && (updates.length !== 1 || updates[0].class !== 'major')) throw Error('A major run requires exactly one major update');
   const keys = new Set(updates.map(update => update.key));
   if (keys.size !== updates.length) throw Error('Duplicate input update');
   const byKey = new Map();
   for (const row of outcomes) {
     if (!keys.has(row?.key) || byKey.has(row.key)) throw Error('Unexpected or duplicate outcome ' + row?.key);
-    if (!['applied', 'applied-with-fix', 'dropped'].includes(row.outcome) || !Array.isArray(row.commits)) throw Error('Invalid outcome for ' + row.key);
-    if (row.outcome === 'dropped') {
-      if (!row.reason?.trim() || row.commits.length) throw Error('Dropped update requires a reason and no commits: ' + row.key);
+    const declined = row.outcome === 'declined' && runClass === 'major';
+    if ((!declined && !['applied', 'applied-with-fix', 'dropped'].includes(row.outcome)) || !Array.isArray(row.commits)) throw Error('Invalid outcome for ' + row.key);
+    if (!declined && Object.hasOwn(row, 'citedPath')) throw Error('Only a declined major may cite a decision: ' + row.key);
+    if (row.outcome === 'dropped' || declined) {
+      if (typeof row.reason !== 'string' || !row.reason.trim() || row.commits.length) throw Error('Expected a reason and no commits for ' + row.key);
     } else if (!row.commits.length || row.commits.some(sha => !shaPattern.test(sha))) {
       throw Error('Applied update requires full commit SHAs: ' + row.key);
     }
     byKey.set(row.key, row);
   }
   return byKey;
+}
+
+async function verifyDecisionPath(git, baseSha, path) {
+  if (typeof path !== 'string' || path.length > 4096 || /[\\\x00-\x1f\x7f]/u.test(path) ||
+      /^(?:[a-z]:|~\/)/i.test(path) || path.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')) {
+    throw Error('Expected a repository-relative decision file');
+  }
+  // Inspect the Git tree directly. A filesystem existence check would follow symlinks.
+  const entry = await git('ls-tree', '-z', '--full-tree', baseSha, '--', ':(literal)' + path);
+  const tab = entry.indexOf('\t');
+  if (tab < 0 || !/^100(?:644|755) blob [a-f0-9]{40}$/.test(entry.slice(0, tab)) || entry.slice(tab + 1) !== path + '\0') {
+    throw Error('Decision citation must identify a regular file in the base commit: ' + path);
+  }
 }
 
 function resolutions(path, input, update) {
@@ -216,7 +232,7 @@ function hasPrivateResolution(lock) {
   return false;
 }
 
-export async function verifyRun({ worktree, branch, baseSha, expectedSha, updates, outcomes, gates, runDir, execute, beforeGates, executeGate = execute, resolveActionPin = resolvePublishedPin }) {
+export async function verifyRun({ worktree, branch, baseSha, expectedSha, updates, outcomes, gates, runDir, runClass = 'routine', execute, beforeGates, executeGate = execute, resolveActionPin = resolvePublishedPin }) {
   const result = { state: 'failed(incomplete)', candidateSha: null, commits: [], changedFiles: [], outsideManifests: [], policy: [], gates: [] };
   const git = gitReader(worktree, execute);
   const fail = (state, reason) => ({ ...result, state, reason });
@@ -233,7 +249,13 @@ export async function verifyRun({ worktree, branch, baseSha, expectedSha, update
     result.commits = (await git('rev-list', '--reverse', range, '--')).trim().split('\n').filter(Boolean);
     if (!await exactCandidate(git)) return fail('failed(dirty-worktree)', 'Branch, HEAD or worktree differs from the candidate');
     await git('merge-base', '--is-ancestor', baseSha, result.candidateSha);
-    const claims = outcomesByKey(updates, outcomes);
+    const claims = outcomesByKey(updates, outcomes, runClass);
+    const decline = outcomes.find(row => row.outcome === 'declined');
+    if (decline) {
+      if (result.candidateSha !== baseSha) throw Error('A decline must leave the base commit unchanged');
+      await verifyDecisionPath(git, baseSha, decline.citedPath);
+      return { ...result, state: 'declined', reason: decline.reason };
+    }
     const proven = dependencyProof(git, resolveActionPin);
     for (const update of updates) {
       const claim = claims.get(update.key);

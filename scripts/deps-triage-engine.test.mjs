@@ -44,3 +44,23 @@ test('a repository gate can exceed two minutes in the engine worker', async () =
   assert.equal(r.result.isError,false);
   assert.match(buildPrompt([]),/controller runs the full gates/i);
 });
+
+test('major prompt instructs one bounded migration and the major schema admits a cited decline', () => {
+  const update = { key: 'npm_and_yarn:tool@7.0.0', class: 'major' };
+  const major = buildPrompt([update], 'major');
+  assert.match(major, /migration notes|changelog/i);
+  assert.match(major, /decision records|dependency policy/i);
+  assert.match(major, /declined/);
+  assert.match(major, /citedPath/);
+  assert.match(major, /limited to|only the changes|scope/i);
+  const schema = runClass => {
+    const argv = engineArgs({ config: { maxTurns: 3 }, cap: 1, prompt: major, bridge: {}, runClass });
+    return JSON.parse(argv[argv.indexOf('--json-schema') + 1]);
+  };
+  assert.doesNotMatch(JSON.stringify(schema('routine')), /declined|citedPath/);
+  const variants = schema('major').properties.updates.items.anyOf;
+  const decline = variants.find(item => item.properties.outcome.enum.includes('declined'));
+  assert.ok(decline.required.includes('reason') && decline.required.includes('citedPath'));
+  assert.deepEqual(decline.properties.outcome.enum, ['declined']);
+  assert.ok(variants.some(item => item.properties.outcome.enum.includes('applied')));
+});

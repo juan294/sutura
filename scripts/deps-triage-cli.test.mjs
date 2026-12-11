@@ -96,3 +96,10 @@ test('inventory readout identifies owner-held updates and includes the retry com
     {[key]:{needsOwner:true,reasons:['attempt one','attempt two']}});
   for (const word of ['needs-owner','attempt one','attempt two','--update npm:test@1']) assert.ok(lines.join('\n').includes(word),word);
 });
+
+test('inventory identifies declined versions and their recorded decision', async () => {
+  const {formatInventory} = await import('./deps-triage.mjs');
+  const key = 'npm:lib@3';
+  const lines = formatInventory({status:'ok',repository:'example/repo',pullRequests:[{number:8,title:'Update lib',checkState:'red',failingChecks:[],updateKeys:[key]}],updates:[{key,class:'major',cooling:false}]},{[key]:{declined:true,citedPath:'docs/hold.md'}});
+  assert.match(lines.join('\n'),/declined.*docs\/hold.md/);
+});

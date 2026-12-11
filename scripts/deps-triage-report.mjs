@@ -6,19 +6,27 @@ import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 export function renderRun(run) {
   const lines = ['# Dependency triage', '', run.repository + ' · ' + run.state, '', 'Run ' + run.runId];
   if (run.reason) lines.push('', run.reason);
-  if (run.creation) lines.push('Retained worktree ' + run.creation.path);
+  if (run.class === 'major') lines.push('', '## Human review required', '');
+  if (run.creation && run.cleanup?.status !== 'removed') lines.push('Retained worktree ' + run.creation.path);
   if (run.state === 'candidate-ready') lines.push('Verified local branch ' + run.branch + ' · ' + run.candidateSha);
   else if (run.withheldBundle) lines.push('Withheld Git bundle ' + run.withheldBundle + ' · ' + run.candidateSha + ' (local branch remains at base)');
   lines.push('API-equivalent usage ' + (run.costUsd == null ? 'unmeasured' : '$' + run.costUsd), '', '## Updates', '');
   const outcomes = new Map((run.outcomes ?? []).map(o => [o.key,o]));
   for (const update of run.updates) {
     const o = outcomes.get(update.key);
-    lines.push('- ' + update.key + ' · ' + (o ? [o.outcome,o.reason,...(o.commits ?? [])].filter(Boolean).join(' · ') : 'no validated outcome'));
+    lines.push('- ' + update.key + ' · ' + (o ? [o.outcome,o.citedPath,o.reason,...(o.commits ?? [])].filter(Boolean).join(' · ') : 'no validated outcome'));
   }
   if (!outcomes.size && run.engineClaims?.length) {
     lines.push('', '## Unverified engine claims', '');
     for (const claim of run.engineClaims) lines.push('- ' + claim.key + ' · ' + claim.outcome + ' · ' + claim.reason);
   }
+  for (const key of run.queued ?? []) lines.push('- ' + key + ' · queued');
+  for (const row of run.skipped ?? []) {
+    const reason = row.reason === 'declined' ? 'declined at ' + row.version + ' · ' + row.citedPath : row.reason;
+    lines.push('- ' + row.key + ' · skipped · ' + reason);
+  }
+  if (run.lockfilePeers?.length) lines.push('', 'Refresh the lockfile when integrating the second candidate. Related runs: ' + run.lockfilePeers.join(', '));
+  if (run.cleanup) lines.push('Worktree cleanup ' + run.cleanup.status + ' · ' + run.cleanup.reason);
   for (const key of run.needsOwner ?? []) {
     const reasons = run.attempts?.[key]?.reasons ?? [];
     lines.push('- ' + key + ' · needs-owner · ' + reasons.join(' / '),

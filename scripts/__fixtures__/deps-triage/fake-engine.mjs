@@ -9,9 +9,14 @@ if (git('config', '--local', '--get', 'sutura.fixtureEngine') !== 'true' || !git
 const { updates, scenario } = JSON.parse(process.argv[2]);
 const outcomes = [];
 for (const update of updates) {
+  if (scenario === 'declined' || scenario === 'missing-citation') {
+    const citedPath = scenario === 'declined' ? 'docs/decisions/hold.md' : 'docs/decisions/missing.md';
+    outcomes.push({ key: update.key, outcome: 'declined', commits: [], reason: 'The fixture decision holds this major.', citedPath });
+    continue;
+  }
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
   const entry = lock.packages['node_modules/' + update.name];
-  if (!entry || !['one', 'two'].includes(update.name)) throw Error('Unknown fixture dependency');
+  if (!entry) throw Error('Unknown fixture dependency');
   entry.version = update.version;
   writeFileSync('package-lock.json', JSON.stringify(lock));
   git('add', '--', 'package-lock.json');

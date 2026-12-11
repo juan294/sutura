@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from './deps-triage-config.mjs';
+import { skipReason } from './deps-triage-plan.mjs';
 import { buildInventory } from './deps-triage-inventory.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
@@ -30,7 +31,12 @@ export function formatInventory(inventory, attempts = {}) {
     for (const key of pr.updateKeys) {
       const update = updates.get(key);
       const entry = attempts[key];
-      if (entry?.needsOwner) {
+      const reason = skipReason(update,entry);
+      if (reason === 'declined') {
+        lines.push('    ' + key + ' declined at ' + update.version + ' · ' + entry.citedPath);
+        continue;
+      }
+      if (reason === 'needs-owner') {
         lines.push('    ' + key + ' needs-owner · ' + entry.reasons.join(' / ') + ' · deps:triage -- retry --repo ' + inventory.repository + ' --update ' + key);
         continue;
       }
@@ -54,12 +60,12 @@ export async function main(args, {
 } = {}) {
   const [command, ...extra] = args[0] === '--' ? args.slice(1) : args;
   const { values, positionals } = parseArgs({args:extra,allowPositionals:true,options:{
-    repo:{type:'string'},update:{type:'string'},reason:{type:'string'},
+    repo:{type:'string'},class:{type:'string'},update:{type:'string'},reason:{type:'string'},
   }});
   const flags = Object.keys(values);
-  const supported = {inventory:[],status:[],run:['repo'],finish:[],resume:['reason'],retry:['repo','update']};
+  const supported = {inventory:[],status:[],run:['repo','class','update'],finish:[],resume:['reason'],retry:['repo','update']};
   if (!Object.hasOwn(supported,command) || flags.some(key => !supported[command].includes(key)) ||
-      positionals.length !== (command === 'finish' ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | run --repo SLUG | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
+      positionals.length !== (command === 'finish' ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | run --repo SLUG [--class routine|major] [--update KEY] | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
 
   const stateDir = join(root, '.sutura', 'deps-triage');
   if (!(await lstat(join(root, '.sutura'))).isDirectory()) throw new Error('.sutura must be a directory');
@@ -99,10 +105,10 @@ export async function main(args, {
       const { reconcileInterrupted } = await import('./deps-triage-recovery.mjs');
       await reconcileInterrupted(ledger);
       const inventory = repo.status === 'blocked(checkout)' ? {status:repo.status,reason:repo.reason,updates:[]} : await buildInventory(repo,gh,now(),config.minAgeDays);
-      const { runRoutine } = await import('./deps-triage-run.mjs');
-      const run = await runRoutine({repo,config,ledger,inventory});
-      output(renderRun(run));
-      return ['candidate-ready','no-change'].includes(run.state) ? 0 : 1;
+      const { runRepository } = await import('./deps-triage-run.mjs');
+      const {runs,skipped} = await runRepository({repo,config,ledger,inventory,options:values});
+      for (const run of runs) output(renderRun(run));
+      return runs.every(run => ['candidate-ready','no-change','declined'].includes(run.state)) && !skipped.some(row => row.reason === 'budget') ? 0 : 1;
     } finally { await release(); }
   }
   const observed = now();

@@ -8,13 +8,24 @@ import { createInterface } from 'node:readline';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
 const exec = promisify(execFile);
-const updateSchema = { type: 'object', additionalProperties: false, required: ['updates','notes'], properties: {
-  notes: { type: 'string' }, updates: { type: 'array', items: { type: 'object', additionalProperties: false,
-    required: ['key','outcome','reason','commits'], properties: {
-      key: { type: 'string' }, reason: { type: 'string' },
-      outcome: { enum: ['applied','applied-with-fix','dropped'] }, commits: { type: 'array', items: { type: 'string' } },
-    } } },
-} };
+const ordinaryOutcome = {
+  type: 'object', additionalProperties: false, required: ['key', 'outcome', 'reason', 'commits'],
+  properties: {
+    key: { type: 'string' }, reason: { type: 'string' },
+    outcome: { enum: ['applied', 'applied-with-fix', 'dropped'] },
+    commits: { type: 'array', items: { type: 'string' } },
+  },
+};
+const declinedOutcome = {
+  ...ordinaryOutcome, required: [...ordinaryOutcome.required, 'citedPath'],
+  properties: { ...ordinaryOutcome.properties, outcome: { enum: ['declined'] }, citedPath: { type: 'string' } },
+};
+
+function updateSchema(runClass) {
+  const items = runClass === 'major' ? { anyOf: [ordinaryOutcome, declinedOutcome] } : ordinaryOutcome;
+  return { type: 'object', additionalProperties: false, required: ['updates', 'notes'],
+    properties: { notes: { type: 'string' }, updates: { type: 'array', items } } };
+}
 
 export function engineEnv(source = process.env) {
   const env = {};
@@ -22,20 +33,26 @@ export function engineEnv(source = process.env) {
   return { ...env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 }
 
-export function buildPrompt(updates) {
-  return [
+export function buildPrompt(updates, runClass = 'routine') {
+  const instructions = [
     'Work only inside the assigned disposable worker using triage.exec. Read the repository AGENTS.md, CLAUDE.md and applicable rules there. Work on its current branch. In the installed triage procedure, “Existing PRs are read-only inputs.” “Do not push to the Dependabot branch or request a hosted rebase.” “Keep PR comments, closing and external issue creation pending authorization”.',
     'Apply each listed update using the repository package manager. Fix breakage caused by the updates and commit locally. Preserve test and policy strength. Drop an update you cannot fix, revert its changes, and give the reason. Return one outcome per input key and the full commit IDs. Publication and contacting GitHub are prohibited. The private worker can read public npm metadata and tarballs via its configured local registry.',
     'The controller runs the full gates independently after you commit. Use targeted, bounded checks during editing and leave full validation suites to the controller. Check the existing lockfile version before considering an update done. For an existing GitHub Action SHA pin use the supplied targetSha, preserving the pin style.',
-    JSON.stringify(updates),
-  ].join('\n\n');
+  ];
+  if (runClass === 'major') {
+    instructions.push(
+      'Review the dependency policy and decision records before editing. If a recorded decision holds this dependency on its current major, leave the checkout unchanged. Return declined with an empty commits array, a reason explaining how the decision applies, and the repository-relative citedPath to the existing policy file.',
+      'Read the migration notes or changelog supplied locally with the installed package. Scope the migration to the changes this one major update requires. The owner will review the candidate.',
+    );
+  }
+  return [...instructions, JSON.stringify(updates)].join('\n\n');
 }
 
-export function engineArgs({config,cap,bridge,prompt}) {
+export function engineArgs({config,cap,bridge,prompt,runClass = 'routine'}) {
   return ['-p','--restricted','--tools','StructuredOutput','--strict-mcp-config','--mcp-config',JSON.stringify({mcpServers:{triage:bridge}}),
     '--setting-sources','','--settings','{"disableClaudeAiConnectors":true}','--disable-slash-commands','--permission-mode','dontAsk','--allowedTools','mcp__triage__exec,StructuredOutput',
     '--no-session-persistence','--max-budget-usd',String(cap),'--max-turns',String(config.maxTurns),
-    ...(config.model ? ['--model',config.model] : []),'--json-schema',JSON.stringify(updateSchema),'--output-format','json','--',prompt];
+    ...(config.model ? ['--model',config.model] : []),'--json-schema',JSON.stringify(updateSchema(runClass)),'--output-format','json','--',prompt];
 }
 
 export function interpretEngine(raw, code, hasCommits) {
@@ -101,8 +118,8 @@ async function withBridge(execute, timeoutMs, callback) {
   }
 }
 
-export async function runEngine({config,cap,updates,worker,runDir,onStart,toolTimeoutMs = 120_000}) {
-  const prompt = buildPrompt(updates);
+export async function runEngine({config,cap,updates,worker,runDir,onStart,toolTimeoutMs = 120_000,runClass = 'routine'}) {
+  const prompt = buildPrompt(updates,runClass);
   await writeFile(join(runDir,'prompt.md'),prompt,{mode:0o600});
   return withBridge(worker.execute,toolTimeoutMs,async (cwd,bridge) => {
     const env = {...engineEnv(),CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS:'0',MCP_TOOL_TIMEOUT:String(toolTimeoutMs+15_000)};
@@ -111,7 +128,7 @@ export async function runEngine({config,cap,updates,worker,runDir,onStart,toolTi
     if (!account.loggedIn || account.authMethod !== 'claude.ai' || account.subscriptionType !== 'max') {
       return {code:1,raw:{subtype:'authentication_error',is_error:true,api_error_status:401,errors:['Claude Max login required'],total_cost_usd:0}};
     }
-    const child = spawn(config.bin,engineArgs({config,cap,bridge,prompt}),{cwd,env,stdio:['ignore','pipe','pipe'],timeout:Math.max(60*60_000,toolTimeoutMs+5*60_000)});
+    const child = spawn(config.bin,engineArgs({config,cap,bridge,prompt,runClass}),{cwd,env,stdio:['ignore','pipe','pipe'],timeout:Math.max(60*60_000,toolTimeoutMs+5*60_000)});
     const result = new Promise((resolve,reject) => {
       let stdout = '', stderr = '';
       child.stdout.setEncoding('utf8').on('data',chunk => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -207,4 +207,46 @@ test('diff attributes cannot hide a skipped test from policy inspection', bounde
   const result = await verifyRun(args);
   assert.equal(result.state, 'held(policy)', result.reason);
   assert.ok(result.policy.some(check => !check.passed && check.name === 'skipped-test'));
+});
+
+test('declines exactly one unchanged major using a literal regular file in the frozen base', bounded, async t => {
+  const update = { ...dep, class: 'major' };
+  const citedPath = 'docs/decisions/Dependency hold [7].md';
+  const { args, git } = await fixture(t, { ...original, [citedPath]: 'Hold lib on the current major.' }, changed, [update]);
+  await git('reset', '--hard', args.baseSha);
+  await symlink(citedPath, join(args.worktree, 'decision-link'));
+  await git('add', '--', 'decision-link');
+  await git('commit', '-m', 'fixture link');
+  const baseSha = await git('rev-parse', 'HEAD');
+  const row = { key: update.key, outcome: 'declined', reason: 'The current ADR holds lib.', commits: [], citedPath };
+  let gatesPrepared = 0;
+  const check = (outcomes, other = {}) => verifyRun({ ...args, runClass: 'major', baseSha, expectedSha: baseSha, outcomes,
+    beforeGates: async () => { gatesPrepared++; }, ...other });
+  const result = await check([row]);
+  assert.equal(result.state, 'declined', result.reason);
+  assert.deepEqual(result.gates, []);
+  for (const bad of ['docs/decisions/missing.md', 'docs/decisions', 'decision-link', '../outside', './' + citedPath, '', '/absolute/file', '.git/config', 'docs/../' + citedPath]) {
+    const invalid = await check([{ ...row, citedPath: bad }]);
+    assert.equal(invalid.state, 'failed(incomplete)', 'unverified citation: ' + bad);
+  }
+  for (const invalid of [{ ...row, reason: ' ' }, { ...row, commits: [baseSha] }, { ...row, key: 'other' }]) {
+    assert.equal((await check([invalid])).state, 'failed(incomplete)');
+  }
+  assert.equal((await check([row], { runClass: 'routine' })).state, 'failed(incomplete)');
+  assert.equal((await check([row], { updates: [dep] })).state, 'failed(incomplete)');
+  const second = { ...update, key: 'other:key' };
+  assert.equal((await check([row, { ...row, key: second.key }], { updates: [update, second] })).state, 'failed(incomplete)');
+  await writeFile(join(args.worktree, 'dirty'), 'uncommitted');
+  assert.equal((await check([row])).state, 'failed(dirty-worktree)');
+  assert.equal(gatesPrepared, 0);
+});
+
+test('rejects a decline accompanied by any candidate commit or an applied claim with a citation', bounded, async t => {
+  const major = { ...dep, class: 'major' };
+  const citedPath = 'docs/decisions/hold.md';
+  const { args } = await fixture(t, { ...original, [citedPath]: 'Dependency policy.' }, changed, [major]);
+  const declined = { key: major.key, outcome: 'declined', reason: 'Held by policy', commits: [], citedPath };
+  assert.equal((await verifyRun({ ...args, runClass: 'major', outcomes: [declined] })).state, 'failed(incomplete)');
+  assert.equal((await verifyRun({ ...args, runClass: 'major', outcomes: [{ ...args.outcomes[0], citedPath }] })).state, 'failed(incomplete)');
+  assert.equal((await verifyRun({ ...args, runClass: 'major' })).state, 'candidate-ready');
 });

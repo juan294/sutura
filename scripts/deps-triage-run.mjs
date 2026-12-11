@@ -2,11 +2,12 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { interpretEngine, runEngine } from './deps-triage-engine.mjs';
+import { planRun } from './deps-triage-plan.mjs';
 import { openRegistryBridge } from './deps-triage-registry.mjs';
 import { writeReport } from './deps-triage-report.mjs';
-import { remoteViolations, resolvePublishedPin, snapshotRemote, verifyRun } from './deps-triage-verify.mjs';
+import { lockfile, remoteViolations, resolvePublishedPin, snapshotRemote, verifyRun } from './deps-triage-verify.mjs';
 import { startWorker } from './deps-triage-worker.mjs';
-import { createRunWorktree, fetchBase, importCandidateBundle, writeSeedBundle } from './deps-triage-worktree.mjs';
+import { createRunWorktree, fetchBase, finishRunWorktree, importCandidateBundle, writeSeedBundle } from './deps-triage-worktree.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
 const image = 'node@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624';
@@ -73,14 +74,10 @@ async function verifyFrozen(options,deps,resources,checks) {
   } finally { if (gate) await gate.close(); }
 }
 
-export async function runRoutine({repo,config,ledger,inventory,dependencies = {}}) {
+async function runBatch({repo,config,ledger,inventory,dependencies = {}},updates,runClass,getBase,emptyReason) {
   await ledger.assertRunnable();
   const deps = {startWorker,openRegistryBridge,runEngine,...dependencies};
-  const index = await ledger.readUpdates(repo.slug);
-  const routine = inventory.updates.filter(u => u.class === 'routine' && !u.cooling);
-  const needsOwner = routine.filter(u => index[u.key]?.needsOwner).map(u => u.key);
-  const updates = routine.filter(u => !index[u.key]?.needsOwner && !index[u.key]?.declined);
-  const run = await ledger.createRun({repository:repo.slug,updates,needsOwner,class:'routine'});
+  const run = await ledger.createRun({repository:repo.slug,updates,class:runClass});
   const dir = ledger.runDir(run.runId);
   await writePrivateAtomic(join(dir,'inventory.json'),inventory);
   async function finish(result) {
@@ -91,11 +88,13 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
     return saved;
   }
   if (inventory.status !== 'ok') return finish({state:inventory.status,reason:inventory.reason});
-  if (!updates.length) return finish({state:'no-change',reason:'No eligible routine updates'});
+  if (!updates.length) return finish({state:emptyReason === 'budget' ? 'blocked(budget)' : 'no-change',reason:emptyReason ?? 'No eligible ' + runClass + ' updates'});
   const resources = [];
+  const inputs = [];
   let verdict = {state:'failed(incomplete)'};
   let before, primary, creation, baseSha, candidateSha, costUsd = null, commits = [], outcomes = [], notes = '', denials = [], exported = false;
-  const branch = 'deps/triage-' + run.runId;
+  const majorName = runClass === 'major' ? (updates[0].name + '-' + updates[0].version).toLowerCase().replace(/[^a-z0-9.-]+/g,'-').replace(/\.+/g,'.').replace(/^[.-]+|[.-]+$/g,'').slice(0,100) : '';
+  const branch = (runClass === 'major' ? 'deps/major-' + majorName + '-' : 'deps/triage-') + run.runId;
   const seedBundle = join(dir,'seed.bundle');
   const candidateBundle = join(dir,'candidate.bundle');
   try {
@@ -104,25 +103,24 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
     await writePrivateAtomic(join(dir,'remote-before.json'),before);
     const preexisting = remoteViolations(before,before,[]);
     if (preexisting.length) throw new Error(preexisting.join(', '));
-    baseSha = await fetchBase(repo);
+    baseSha = await getBase();
     await ledger.updateRun(run.runId,{baseSha,branch,intended:{path:join(config.worktreeRoot,run.runId),branch,baseSha,checkout:repo.checkout}});
     creation = await createRunWorktree({repo,worktreeRoot:config.worktreeRoot,runId:run.runId,branch,baseSha});
     await ledger.updateRun(run.runId,{state:'worktree-created',creation,baseSha,branch,worktree:creation.path});
     await writeSeedBundle(creation,seedBundle);
     const shared = {repo,runId:run.runId,runDir:dir,branch,image};
     verdict = await withWorker({...shared,role:'engine',seedBundle,baseSha},deps,resources,async worker => {
-      const cap = config.budgets.routineUsd;
+      const cap = runClass === 'major' ? config.budgets.majorUsd : config.budgets.routineUsd;
       try { await ledger.reserve(run.runId,cap,config.budgets.dailyUsd); }
       catch (error) { return {state:'blocked(budget)',reason:error.message}; }
       try {
-        const inputs = [];
         for (const update of updates) {
           if (update.ecosystem !== 'github_actions') { inputs.push(update); continue; }
           try { inputs.push({...update,targetSha:await resolvePublishedPin(update)}); }
           catch { inputs.push({...update,pinEvidence:'Tag unavailable. Preserve existing pin strength; drop if the target cannot be proven.'}); }
         }
         const toolTimeoutMs = Math.max(120_000,...repo.gates.map(g => Math.ceil(g.timeoutMinutes * 60_000)));
-        const {raw,code} = await deps.runEngine({config:config.engine,cap,updates:inputs,worker,runDir:dir,toolTimeoutMs,
+        const {raw,code} = await deps.runEngine({config:config.engine,cap,updates:inputs,runClass,worker,runDir:dir,toolTimeoutMs,
           onStart:pid => ledger.updateRun(run.runId,{state:'engine-running',enginePid:pid})});
         costUsd = Number.isFinite(raw?.total_cost_usd) && raw.total_cost_usd >= 0 ? raw.total_cost_usd : null;
         await ledger.updateRun(run.runId,{state:'verifying',costUsd,engineClaims:raw?.structured_output?.updates ?? []});
@@ -144,7 +142,7 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
     });
     if (verdict.state === 'verifying') {
       verdict = await verifyFrozen({...shared,seedBundle:candidateBundle,baseSha:candidateSha},deps,resources,
-        {worktree:cwd,branch,baseSha,updates,outcomes,gates:repo.gates,runDir:dir});
+        {worktree:cwd,branch,baseSha,updates:inputs,outcomes,runClass,gates:repo.gates,runDir:dir});
     }
   } catch (error) {
     verdict = {state:'failed(incomplete)',reason:error.message};
@@ -165,7 +163,76 @@ export async function runRoutine({repo,config,ledger,inventory,dependencies = {}
     try { await importCandidateBundle(creation,candidateBundle,verdict.candidateSha); }
     catch (error) { verdict = {...verdict,state:'failed(import)',reason:error.message}; }
   }
-  const validated = ['candidate-ready','no-change'].includes(verdict.state) ? outcomes : [];
-  return finish({...verdict,candidateSha,outcomes:validated,notes,denials,costUsd,resources,commits,
-    withheldBundle:exported && verdict.state !== 'candidate-ready' ? candidateBundle : null});
+  if (verdict.state === 'declined') {
+    verdict.cleanup = {status:'pending',reason:'Inspect or finish the owned worktree with deps:triage -- finish ' + run.runId};
+  }
+  const validated = ['candidate-ready','no-change','declined'].includes(verdict.state) ? outcomes : [];
+  const terminal = await finish({...verdict,candidateSha,outcomes:validated,notes,denials,costUsd,resources,commits,
+    withheldBundle:exported && !['candidate-ready','declined','no-change'].includes(verdict.state) ? candidateBundle : null});
+  if (terminal.state !== 'declined') return terminal;
+  const cleanup = await finishRunWorktree(creation,{candidateSha});
+  const saved = await ledger.updateRun(run.runId,{cleanup});
+  await writeReport(dir,saved);
+  return saved;
+}
+
+export async function runRepository(context) {
+  const {repo,config,ledger,inventory,options = {}} = context;
+  await ledger.assertRunnable();
+  ledger.assertLocked();
+  const index = await ledger.readUpdates(repo.slug);
+  const remaining = async () => config.budgets.dailyUsd - await ledger.dailySpend();
+  const available = await remaining();
+  const {routine,majors,queued,skipped} = planRun(inventory,index,config,{...options,remainingUsd:available});
+  if (skipped.some(row => ['not-found','class-mismatch'].includes(row.reason))) throw Error('No matching update in this inventory: ' + options.update);
+  const runs = [];
+  let base;
+  const getBase = () => base ??= fetchBase(repo);
+  const requested = options.update ? inventory.updates?.find(update => update.key === options.update) : undefined;
+  const requestedClass = options.class ?? requested?.class;
+  if (routine.length || (!options.update && requestedClass !== 'major')) {
+    if (routine.length && (config.budgets.routineUsd <= 0 || available < config.budgets.routineUsd)) {
+      skipped.push(...routine.map(update => ({key:update.key,reason:'budget'})));
+      runs.push(await runBatch(context,[],'routine',getBase,'budget'));
+    } else {
+      runs.push(await runBatch(context,routine,'routine',getBase));
+    }
+  }
+  for (const update of majors) {
+    if (runs.at(-1)?.state === 'failed(safety)') {
+      skipped.push({key:update.key,reason:'halted'});
+      continue;
+    }
+    await ledger.assertRunnable();
+    if (await remaining() < config.budgets.majorUsd) {
+      skipped.push({key:update.key,reason:'budget'});
+      continue;
+    }
+    runs.push(await runBatch(context,[update],'major',getBase));
+  }
+  if (!runs.length) {
+    const reason = skipped.some(item => item.reason === 'budget') ? 'budget' : undefined;
+    runs.push(await runBatch(context,[],requestedClass ?? 'routine',getBase,reason));
+  }
+  for (const row of skipped) {
+    if (row.reason === 'declined') {
+      row.version = inventory.updates.find(update => update.key === row.key)?.version;
+      row.citedPath = index[row.key]?.citedPath;
+    }
+  }
+  const candidates = runs.filter(r => r.state === 'candidate-ready');
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    const overlaps = candidates.filter(other => other.runId !== run.runId && run.state === 'candidate-ready' &&
+      other.changedFiles.some(file => lockfile.test(file) && run.changedFiles.includes(file)));
+    if (!queued.length && !skipped.length && !overlaps.length) continue;
+    runs[i] = await ledger.updateRun(run.runId,{queued:queued.map(u => u.key),skipped,lockfilePeers:overlaps.map(other => other.runId)});
+    await writeReport(ledger.runDir(run.runId),runs[i]);
+  }
+  return {runs,queued,skipped};
+}
+
+export async function runRoutine(context) {
+  const {runs} = await runRepository({...context,options:{class:'routine'}});
+  return runs[0];
 }

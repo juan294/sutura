@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,9 @@ async function setup(t, scenario = 'happy') {
   };
   await localIdentity(checkout);
   await writeFile(join(checkout, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/one': { version: '1.0.0' }, 'node_modules/two': { version: '1.0.0' } } }));
-  await git(checkout, 'add', 'package-lock.json');
+  await mkdir(join(checkout, 'docs/decisions'), {recursive:true});
+  await writeFile(join(checkout,'docs/decisions/hold.md'),'Hold major upgrades.');
+  await git(checkout, 'add', 'package-lock.json','docs/decisions/hold.md');
   await git(checkout, 'commit', '-m', 'initial');
   await git(checkout, 'remote', 'add', 'origin', bare);
   await git(checkout, 'push', '-u', 'origin', 'develop');
@@ -99,7 +101,7 @@ async function setup(t, scenario = 'happy') {
     repository: slug, status: 'ok', observedAt: new Date().toISOString(),
     pullRequests: [{ number: 1, checkState: 'red', failingChecks: ['before'], updateKeys: updates.map(u => u.key) }], updates
   } });
-  return { ledger, run, git, initial, primaryState, observed, repo };
+  return { ledger, run, git, initial, primaryState, observed, repo, config, dependencies };
 }
 
 test('routine candidate, report, and ownership match the isolated verified commits', bounded, async t => {
@@ -157,3 +159,135 @@ for (const scenario of ['remote-success', 'remote-budget']) {
     assert.deepEqual(await f.primaryState(), f.initial);
   });
 }
+
+const major = { ...input[1], key:'npm_and_yarn:two@2.0.0', version:'2.0.0', class:'major' };
+async function grouped(f, updates, options = {}) {
+  const { runRepository } = await import('./deps-triage-run.mjs');
+  const inventory = {repository:slug,status:'ok',updates,pullRequests:[
+    {number:1,createdAt:'2026-10-01T10:00:00Z',checkState:'red',updateKeys:updates.map(u => u.key)}
+  ]};
+  return runRepository({...f,inventory,options});
+}
+
+test('routine and major candidates share a base and link the lockfile note in both reports', bounded, async t => {
+  const f = await setup(t);
+  const {runs} = await grouped(f,[input[0],major]);
+  assert.deepEqual(runs.map(r => [r.class,r.state]),[['routine','candidate-ready'],['major','candidate-ready']]);
+  assert.equal(runs[0].baseSha, runs[1].baseSha);
+  assert.match(runs[1].branch,/^deps\/major-two-2\.0\.0-/);
+  for (const run of runs) {
+    const report = await readFile(join(f.ledger.runDir(run.runId),'report.md'),'utf8');
+    assert.match(report,/refresh the lockfile/i);
+    if (run.class==='major') assert.match(report,/Human review required/);
+  }
+  assert.deepEqual(await f.primaryState(),f.initial);
+});
+
+test('major decline finishes its worktree and only blocks the exact version', bounded, async t => {
+  const f = await setup(t,'declined');
+  const {runs:[run]} = await grouped(f,[major],{class:'major'});
+  assert.equal(run.state,'declined',run.reason);
+  assert.equal(run.cleanup.status,'removed');
+  assert.equal(f.observed.workers.some(w => w.role==='verify-1'),false);
+  assert.equal((await f.ledger.readUpdates(slug))[major.key].citedPath,'docs/decisions/hold.md');
+  const {runs:[skipped]} = await grouped(f,[major],{update:major.key});
+  assert.match(await readFile(join(f.ledger.runDir(skipped.runId),'report.md'),'utf8'),/declined at 2\.0\.0.*docs\/decisions\/hold\.md/);
+  assert.equal(f.observed.engines,1);
+});
+
+test('insufficient daily budget skips a major and records the reason', bounded, async t => {
+  const f = await setup(t);
+  f.config.budgets.dailyUsd = 5;
+  const {runs,skipped} = await grouped(f,[input[0],major]);
+  assert.deepEqual(runs.map(run => run.class),['routine']);
+  assert.ok(skipped.some(row => row.key===major.key && /budget/i.test(row.reason)));
+  assert.equal(f.observed.engines,1);
+});
+
+test('a failed routine attempt still permits an independently verified major', bounded, async t => {
+  const f = await setup(t);
+  const original = f.dependencies.runEngine;
+  f.dependencies.runEngine = async args => {
+    const result = await original(args);
+    if (args.runClass === 'routine') await writeFile(join(args.worker.fixturePath,'unfinished.txt'),'fixture');
+    return result;
+  };
+  const {runs} = await grouped(f,[input[0],major]);
+  assert.deepEqual(runs.map(run => run.state),['failed(dirty-worktree)','candidate-ready']);
+  assert.equal(runs[0].baseSha,runs[1].baseSha);
+});
+
+test('the next major observes actual routine spend under the lock', bounded, async t => {
+  const f = await setup(t);
+  f.config.budgets.dailyUsd = 15;
+  const engine = f.dependencies.runEngine;
+  f.dependencies.runEngine = async args => {
+    const result = await engine(args);
+    result.raw.total_cost_usd = 0.1;
+    return result;
+  };
+  const {runs,skipped} = await grouped(f,[input[0],major]);
+  assert.equal(runs.length,1);
+  assert.ok(skipped.some(row => row.key === major.key && row.reason === 'budget'));
+  assert.equal(f.observed.engines,1);
+});
+
+test('a later integration ref change does not move the planned major base', bounded, async t => {
+  const f = await setup(t);
+  const engine = f.dependencies.runEngine;
+  f.dependencies.runEngine = async args => {
+    const result = await engine(args);
+    if (args.runClass === 'routine') {
+      const origin = await f.git(f.repo.checkout,'remote','get-url','origin');
+      const base = f.initial[0];
+      const tree = await f.git(f.repo.checkout,'rev-parse',base+'^{tree}');
+      const unrelated = await f.git(f.repo.checkout,'commit-tree',tree,'-p',base,'-m','Concurrent fixture work');
+      await f.git(f.repo.checkout,'push',origin,unrelated+':refs/heads/develop');
+    }
+    return result;
+  };
+  const {runs} = await grouped(f,[input[0],major]);
+  assert.deepEqual(runs.map(run => run.state),['candidate-ready','candidate-ready']);
+  assert.deepEqual(runs.map(run => run.baseSha),[f.initial[0],f.initial[0]]);
+});
+
+test('a safety halt reports the failed run and every unstarted planned major', bounded, async t => {
+  const f = await setup(t,'remote-success');
+  const {runs,skipped} = await grouped(f,[input[0],major]);
+  assert.deepEqual(runs.map(run => run.state),['failed(safety)']);
+  assert.ok(skipped.some(row => row.key === major.key && row.reason === 'halted'));
+  assert.equal(f.observed.engines,1);
+  assert.match(await readFile(join(f.ledger.runDir(runs[0].runId),'report.md'),'utf8'),/skipped · halted/);
+});
+
+test('an unaffordable routine batch records the budget before worker allocation', bounded, async t => {
+  const f = await setup(t);
+  f.config.budgets.dailyUsd = 4;
+  const {runs} = await grouped(f,[input[0]]);
+  assert.equal(runs[0].state,'blocked(budget)');
+  assert.equal(f.observed.workers.length,0);
+  assert.equal(await f.git(f.repo.checkout,'branch','--list','deps/*'),'');
+});
+
+test('default major-only inventory records routine no-change before the major', bounded, async t => {
+  const f = await setup(t);
+  const {runs} = await grouped(f,[major]);
+  assert.deepEqual(runs.map(run => [run.class,run.state]),[['routine','no-change'],['major','candidate-ready']]);
+  assert.equal(f.observed.engines,1);
+});
+
+test('the verified decline is durable before its owned checkout is removed', bounded, async t => {
+  const f = await setup(t,'declined');
+  const save = f.ledger.updateRun;
+  f.ledger.updateRun = async (id,patch) => {
+    if (patch.state === 'declined') {
+      const current = await f.ledger.getRun(id);
+      await access(current.creation.path);
+      assert.equal(patch.cleanup.status,'pending');
+    }
+    return save(id,patch);
+  };
+  const {runs:[run]} = await grouped(f,[major],{class:'major'});
+  assert.equal(run.state,'declined');
+  assert.equal(run.cleanup.status,'removed');
+});
