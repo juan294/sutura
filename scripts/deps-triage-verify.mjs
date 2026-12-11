@@ -137,7 +137,7 @@ function gitReader(worktree, execute) {
   };
 }
 
-function dependencyProof(git, resolveActionPin) {
+export function dependencyProof(git, resolveActionPin) {
   const blobs = new Map();
   const pairs = new Map();
   const pins = new Map();
@@ -158,7 +158,7 @@ function dependencyProof(git, resolveActionPin) {
     }
     return pairs.get(id);
   }
-  return async (update, from, to) => {
+  return async (update, from, to, recordMatch) => {
     const { paths, usesLock } = await files(from, to);
     let reached = false;
     for (const path of paths) {
@@ -176,8 +176,10 @@ function dependencyProof(git, resolveActionPin) {
         if (update.ecosystem === 'github_actions' && shaPattern.test(ref)) {
           if (!pins.has(update.key)) pins.set(update.key, update.targetSha ?? await resolveActionPin(update));
           if (pins.get(update.key) !== ref) throw Error('Action pin differs from the verified release SHA for ' + update.key);
+          recordMatch?.(path,location,ref);
           reached = true;
         } else if (ref === update.version || (update.ecosystem === 'github_actions' && ref === 'v' + update.version)) {
+          recordMatch?.(path,location,ref);
           reached = true;
         }
       }

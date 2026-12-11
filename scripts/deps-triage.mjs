@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { lstat, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -6,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from './deps-triage-config.mjs';
 import { skipReason } from './deps-triage-plan.mjs';
-import { buildInventory } from './deps-triage-inventory.mjs';
+import { repositoryInventory } from './deps-triage-inventory.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
 
 import { createLedger } from './deps-triage-ledger.mjs';
 import { finishRunWorktree } from './deps-triage-worktree.mjs';
-import { renderRun } from './deps-triage-report.mjs';
+import { renderRun, writeReport } from './deps-triage-report.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const exec = promisify(execFile);
@@ -56,31 +57,51 @@ async function requirePrivateDirectory(path) {
 }
 
 export async function main(args, {
-  root = repositoryRoot, gh = ghRead, now = () => new Date(), output = console.log,
+  root = repositoryRoot, gh = ghRead, now = () => new Date(), output = console.log, passDependencies,
 } = {}) {
   const [command, ...extra] = args[0] === '--' ? args.slice(1) : args;
   const { values, positionals } = parseArgs({args:extra,allowPositionals:true,options:{
-    repo:{type:'string'},class:{type:'string'},update:{type:'string'},reason:{type:'string'},
+    all:{type:'boolean'},pilot:{type:'boolean'},repo:{type:'string'},class:{type:'string'},update:{type:'string'},reason:{type:'string'},
   }});
   const flags = Object.keys(values);
-  const supported = {inventory:[],status:[],run:['repo','class','update'],finish:[],resume:['reason'],retry:['repo','update']};
+  const supported = {inventory:[],status:[],schedule:[],pilot:[],run:['repo','class','update','all','pilot'],finish:[],resume:['reason'],retry:['repo','update']};
   if (!Object.hasOwn(supported,command) || flags.some(key => !supported[command].includes(key)) ||
-      positionals.length !== (command === 'finish' ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | run --repo SLUG [--class routine|major] [--update KEY] | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
+      positionals.length !== (['finish','schedule','pilot'].includes(command) ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | schedule probe|install|status|uninstall | pilot start|report | run --all [--pilot] | run --repo SLUG [--class routine|major] [--update KEY] | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
 
+  if (values.all && (values.repo || values.update || values.class) || values.pilot && !values.all) throw Error('Cannot combine these run scopes');
+  const action = positionals[0];
+  if (command === 'schedule' && !['probe','install','status','uninstall'].includes(action) ||
+      command === 'pilot' && !['start','report'].includes(action)) throw Error('Unknown ' + command + ' action');
   const stateDir = join(root, '.sutura', 'deps-triage');
   if (!(await lstat(join(root, '.sutura'))).isDirectory()) throw new Error('.sutura must be a directory');
   await requirePrivateDirectory(stateDir);
-  const configPath = join(stateDir, 'config.json');
-  const configInfo = await lstat(configPath);
-  if (!configInfo.isFile() || (configInfo.mode & 0o077)) {
-    throw new Error(configPath + ' must be a private regular file (mode 0600)');
+  async function readConfig() {
+    const path = join(stateDir,'config.json');
+    const info = await lstat(path);
+    if (!info.isFile() || (info.mode & 0o077)) throw Error(path + ' must be a private regular file (mode 0600)');
+    return loadConfig(path);
   }
-  const config = await loadConfig(configPath);
+  let config;
   const ledger = createLedger(stateDir,{now});
   if (command === 'status') { output(JSON.stringify(await ledger.status(),null,2)); return 0; }
+  async function schedule() {
+    const {scheduleCommand,hasActiveScheduleReceipt} = await import('./deps-triage-schedule.mjs');
+    const recorded = ['status','uninstall'].includes(action) && await hasActiveScheduleReceipt(stateDir);
+    const settings = recorded ? {engine:{bin:'claude'}} : await readConfig();
+    const result = await scheduleCommand(action,{root,stateDir,config:settings,now});
+    output(JSON.stringify(result,null,2));
+    return result.ok ? 0 : 1;
+  }
+  if (command === 'schedule' && action === 'status') return schedule();
   if (command !== 'inventory') {
     const release = await ledger.lock();
     try {
+      if (command === 'schedule') return await schedule();
+      if (command === 'pilot') {
+        const {pilotStart,pilotReport} = await import('./deps-triage-pilot.mjs');
+        const result = action === 'start' ? await pilotStart({stateDir,ledger,config:await readConfig(),gh,now}) : await pilotReport({stateDir,ledger,now});
+        output(JSON.stringify(result,null,2)); return 0;
+      }
       if (command === 'resume') { await ledger.resume(values.reason); return 0; }
       if (command === 'finish') {
         await ledger.getRun(positionals[0]); // Reject unknown IDs before examining other runs.
@@ -90,9 +111,18 @@ export async function main(args, {
         await reconcileRunWorkers(ledger,run);
         if (!run.creation || run.cleanup?.status === 'removed') { output('No recorded worktree to remove'); return 0; }
         const cleanup = await finishRunWorktree(run.creation,{candidateSha:run.candidateSha,allowUnintegrated:true});
-        await ledger.updateRun(run.runId,{cleanup});
+        await writeReport(ledger.runDir(run.runId),await ledger.updateRun(run.runId,{cleanup}));
         output(JSON.stringify(cleanup));
         return cleanup.status === 'removed' ? 0 : 1;
+      }
+      config = await readConfig();
+      const pilot = command === 'run' ? await (await import('./deps-triage-pilot.mjs')).loadPilot(stateDir) : null;
+      if (values.pilot && !pilot) throw Error('Pilot missing. Run pilot start before the scheduled pass.');
+      if (values.all) {
+        const {runAll} = await import('./deps-triage-pass.mjs');
+        const pass = await runAll({stateDir,ledger,config,gh,now,pilot,dependencies:passDependencies});
+        output(JSON.stringify({passId:pass.passId,state:pass.state,reason:pass.reason,tracking:pass.tracking,repositories:pass.repositories.map(({inventory,...row}) => row)},null,2));
+        return pass.state === 'complete' ? 0 : 1;
       }
       const repo = config.repositories.find(item => item.slug === values.repo);
       if (!repo) throw new Error('Supply --repo with a configured slug');
@@ -104,27 +134,38 @@ export async function main(args, {
       await ledger.assertRunnable();
       const { reconcileInterrupted } = await import('./deps-triage-recovery.mjs');
       await reconcileInterrupted(ledger);
-      const inventory = repo.status === 'blocked(checkout)' ? {status:repo.status,reason:repo.reason,updates:[]} : await buildInventory(repo,gh,now(),config.minAgeDays);
+      const inventory = await repositoryInventory(repo,gh,now(),config.minAgeDays);
       const { runRepository } = await import('./deps-triage-run.mjs');
-      const {runs,skipped} = await runRepository({repo,config,ledger,inventory,options:values});
+      const {pilotBudgetRemaining} = await import('./deps-triage-pass.mjs');
+      const enrollment = pilot?.repositories.includes(repo.slug) ? pilot : null;
+      const {runs,skipped} = await runRepository({repo,config:enrollment ? {...config,budgets:enrollment.budgets} : config,ledger,inventory,options:values,
+        pilotId:enrollment?.pilotId,remainingBudget:() => pilotBudgetRemaining(enrollment,ledger,now())});
       for (const run of runs) output(renderRun(run));
       return runs.every(run => ['candidate-ready','no-change','declined'].includes(run.state)) && !skipped.some(row => row.reason === 'budget') ? 0 : 1;
     } finally { await release(); }
   }
+  config = await readConfig();
   const observed = now();
+  const {loadPilot} = await import('./deps-triage-pilot.mjs');
+  const pilot = await loadPilot(stateDir);
+  const inWindow = pilot && observed >= new Date(pilot.startAt) && observed < new Date(pilot.endAt);
   const day = observed.toISOString().slice(0, 10);
   const inventoryRoot = join(stateDir, 'inventory');
   const directory = join(inventoryRoot, day);
-  for (const path of [inventoryRoot, directory]) {
+  const directories = [inventoryRoot,directory];
+  const pilotRoot = join(stateDir,'pilot-inventories');
+  if (inWindow) directories.push(pilotRoot,join(pilotRoot,pilot.pilotId));
+  for (const path of directories) {
     await mkdir(path, { recursive: true, mode: 0o700 });
     await requirePrivateDirectory(path);
   }
   let succeeded = 0;
   for (const repo of config.repositories) {
-    const inventory = repo.status === 'blocked(checkout)'
-      ? { repository: repo.slug, status: repo.status, reason: repo.reason, observedAt: observed.toISOString() }
-      : await buildInventory(repo, gh, observed, config.minAgeDays);
+    const inventory = await repositoryInventory(repo,gh,observed,config.minAgeDays);
     const filename = repo.slug.replace('/', '__') + '.json';
+    if (inWindow && pilot.repositories.includes(repo.slug)) {
+      await writePrivateAtomic(join(pilotRoot,pilot.pilotId,randomUUID()+'.json'),inventory);
+    }
     await writePrivateAtomic(join(directory, filename), inventory);
     const attempts = await ledger.readUpdates(repo.slug);
     for (const line of formatInventory(inventory,attempts)) output(line.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' '));

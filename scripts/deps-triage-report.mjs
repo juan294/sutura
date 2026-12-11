@@ -8,7 +8,12 @@ export function renderRun(run) {
   if (run.reason) lines.push('', run.reason);
   if (run.class === 'major') lines.push('', '## Human review required', '');
   if (run.creation && run.cleanup?.status !== 'removed') lines.push('Retained worktree ' + run.creation.path);
-  if (run.state === 'candidate-ready') lines.push('Verified local branch ' + run.branch + ' · ' + run.candidateSha);
+  if (run.tracking) {
+    const age = run.tracking.ageDays == null ? '' : ' · ' + run.tracking.ageDays + ' days';
+    lines.push('Tracking ' + run.tracking.state + age + ' · ' + run.tracking.reason);
+  }
+  if (run.state === 'candidate-ready' && !run.cleanup && (!run.tracking || run.tracking.state === 'candidate-ready')) lines.push('Verified local branch ' + run.branch + ' · ' + run.candidateSha);
+  else if (run.state === 'candidate-ready') lines.push('Recorded candidate commit ' + run.candidateSha);
   else if (run.withheldBundle) lines.push('Withheld Git bundle ' + run.withheldBundle + ' · ' + run.candidateSha + ' (local branch remains at base)');
   lines.push('API-equivalent usage ' + (run.costUsd == null ? 'unmeasured' : '$' + run.costUsd), '', '## Updates', '');
   const outcomes = new Map((run.outcomes ?? []).map(o => [o.key,o]));

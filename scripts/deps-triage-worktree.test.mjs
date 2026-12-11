@@ -105,6 +105,7 @@ test('cleanup verifies integration against the actual origin when an owner advan
   // Simulate integration by someone else, leaving local origin/develop stale.
   git(f.remote, 'fetch', '-q', f.checkout, 'refs/heads/' + f.branch + ':refs/heads/develop');
   assert.equal(git(f.checkout, 'rev-parse', 'origin/develop'), f.baseSha);
+  assert.equal((await finishRunWorktree(receipt, { candidateSha:f.baseSha,expectedTip:f.baseSha,allowUnintegrated:true })).status,'retained');
   assert.equal((await finishRunWorktree(receipt, { candidateSha: f.baseSha })).status, 'removed');
   assert.equal(git(f.checkout, 'rev-parse', 'origin/develop'), tip);
 });

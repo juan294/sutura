@@ -148,6 +148,28 @@ async function validateCheckout(exec, repo, file, index) {
   }
 }
 
+export function isScheduleLabel(value) {
+  return typeof value === 'string' && value.length <= 100 && /^[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*$/.test(value) && !value.toLowerCase().startsWith('com.apple.');
+}
+
+function scheduling(config) {
+  const values = record(config.schedule ?? {},'schedule');
+  const label = string(values.label ?? 'dev.sutura.deps-triage','schedule.label');
+  requireField(isScheduleLabel(label),'schedule.label','expected a user LaunchAgent label');
+  const hour = number(values.hour ?? 9,'schedule.hour',{min:0,integer:true});
+  const minute = number(values.minute ?? 0,'schedule.minute',{min:0,integer:true});
+  requireField(hour < 24,'schedule.hour','expected 0 to 23');
+  requireField(minute < 60,'schedule.minute','expected 0 to 59');
+  const raw = record(record(config.pilot ?? {},'pilot').thresholds ?? {},'pilot.thresholds');
+  const thresholds = {};
+  for (const [key,fallback] of Object.entries({maxSafetyEvents:0,minIntegratedShare:0.5,maxMeanUsd:10,totalUsd:150})) {
+    thresholds[key] = number(raw[key] ?? fallback,'pilot.thresholds.' + key,{min:0});
+  }
+  requireField(thresholds.maxSafetyEvents === 0,'pilot.thresholds.maxSafetyEvents','expected zero');
+  requireField(thresholds.minIntegratedShare <= 1,'pilot.thresholds.minIntegratedShare','expected a share from zero to one');
+  return {schedule:{label,hour,minute},pilot:{thresholds}};
+}
+
 export async function loadConfig(path, { exec = execFileAsync } = {}) {
   try {
     const config = record(JSON.parse(await readFile(path, 'utf8')), 'config');
@@ -178,7 +200,7 @@ export async function loadConfig(path, { exec = execFileAsync } = {}) {
       budgets[key] = number(rawBudgets[key] === undefined ? fallback : rawBudgets[key], `budgets.${key}`, { min: 0 });
     }
     return {
-      schemaVersion: schema, worktreeRoot, repositories, budgets,
+      schemaVersion: schema, worktreeRoot, repositories, budgets, ...scheduling(config),
       engine: normalizeEngine(config.engine === undefined ? {} : config.engine),
       minAgeDays: number(config.minAgeDays === undefined ? 3 : config.minAgeDays, 'minAgeDays', { min: 0, integer: true }),
       maxMajorsPerRun: number(config.maxMajorsPerRun === undefined ? 1 : config.maxMajorsPerRun, 'maxMajorsPerRun', { min: 0, integer: true })

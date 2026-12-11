@@ -291,3 +291,15 @@ test('the verified decline is durable before its owned checkout is removed', bou
   assert.equal(run.state,'declined');
   assert.equal(run.cleanup.status,'removed');
 });
+
+test('pilot allowance is checked again after installation before any engine request',bounded,async t=>{
+  const f=await setup(t);
+  let checks=0;
+  f.remainingBudget=async()=> ++checks === 1 ? 15 : 0;
+  f.pilotId='fixture-pilot';
+  const {runs:[run]}=await grouped(f,[input[0]],{class:'routine'});
+  assert.equal(run.state,'blocked(budget)');
+  assert.equal(run.pilotId,'fixture-pilot');
+  assert.equal(f.observed.engines,0);
+  assert.deepEqual(f.observed.closed.sort(),f.observed.workers.map(w=>w.dir).sort());
+});

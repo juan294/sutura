@@ -103,3 +103,46 @@ test('inventory identifies declined versions and their recorded decision', async
   const lines = formatInventory({status:'ok',repository:'example/repo',pullRequests:[{number:8,title:'Update lib',checkState:'red',failingChecks:[],updateKeys:[key]}],updates:[{key,class:'major',cooling:false}]},{[key]:{declined:true,citedPath:'docs/hold.md'}});
   assert.match(lines.join('\n'),/declined.*docs\/hold.md/);
 });
+
+test('CLI rejects overlapping scopes and refuses scheduled work without a pilot',async t=>{
+  const {deps}=await fixture(t);
+  await assert.rejects(main(['run','--all','--repo','example/complete'],deps),/scope|combine/i);
+  await assert.rejects(main(['run','--all','--pilot'],deps),/pilot.*start/i);
+});
+
+test('the normal run-all entry point records both successful and blocked configured repositories',async t=>{
+  const {deps,lines}=await fixture(t);
+  const gh=async()=>JSON.stringify({data:{repository:{pullRequests:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}});
+  let notifications=0;
+  const passDependencies={notify:async()=>{notifications++;return {ok:true};}};
+  assert.equal(await main(['--','run','--all'],{...deps,gh,passDependencies}),1);
+  const summary=JSON.parse(lines[0]);
+  assert.deepEqual(summary.repositories.map(row=>row.status),['no-change','blocked(checkout)']);
+  assert.equal(notifications,1);
+});
+
+test('standalone inventory preserves repeated same-day pilot sightings',async t=>{
+  const {state,deps}=await fixture(t);
+  const {randomUUID}=await import('node:crypto');
+  const {readdir}=await import('node:fs/promises');
+  const pilotId=randomUUID();
+  const repositories=['example/complete','example/second','example/third'];
+  await writeFile(join(state,'pilot.json'),JSON.stringify({
+    pilotId,startAt:'2026-12-01T00:00:00Z',endAt:'2026-12-22T00:00:00Z',repositories,
+    thresholds:{maxSafetyEvents:0,minIntegratedShare:0.5,maxMeanUsd:10,totalUsd:150},budgets:{dailyUsd:30,routineUsd:5,majorUsd:15},
+    baseline:repositories.map(repository=>({repository,inventory:{repository,status:'ok'},closed:[]}))
+  }),{mode:0o600});
+  const gh=async()=>JSON.stringify({data:{repository:{pullRequests:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}});
+  for(let i=0;i<2;i++) await main(['inventory'],{...deps,gh});
+  const dir=join(state,'pilot-inventories',pilotId);
+  const names=await readdir(dir);
+  assert.equal(names.length,2);
+  assert.equal(JSON.parse(await readFile(join(dir,names[0]))).repository,'example/complete');
+});
+
+test('ledger status and pilot reporting remain available when the fleet config is missing',async t=>{
+  const {state,deps}=await fixture(t);
+  await rm(join(state,'config.json'));
+  assert.equal(await main(['status'],deps),0);
+  await assert.rejects(main(['pilot','report'],deps),/pilot.*start|pilot record/i);
+});

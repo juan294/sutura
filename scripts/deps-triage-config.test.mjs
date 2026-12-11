@@ -101,3 +101,17 @@ test('rejects worktree roots inside repositories through existing or prospective
     await assert.rejects(read, /worktreeRoot/u);
   }
 });
+
+test('schedule settings and pilot thresholds have validated defaults and overrides',async t=>{
+  const {config,read}=await fixture(t);
+  const defaults=await read();
+  assert.deepEqual(defaults.schedule,{label:'dev.sutura.deps-triage',hour:9,minute:0});
+  assert.equal(defaults.pilot.thresholds.totalUsd,150);
+  config.schedule={hour:23,minute:45,label:'dev.example.triage'};
+  config.pilot={thresholds:{totalUsd:12,minIntegratedShare:0.75}};
+  const normalized=await read();
+  assert.equal(normalized.pilot.thresholds.totalUsd,12);
+  assert.deepEqual(normalized.schedule,config.schedule);
+  config.schedule.hour=24;
+  await assert.rejects(read,/schedule.hour/);
+});

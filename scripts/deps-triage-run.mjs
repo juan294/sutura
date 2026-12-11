@@ -74,10 +74,10 @@ async function verifyFrozen(options,deps,resources,checks) {
   } finally { if (gate) await gate.close(); }
 }
 
-async function runBatch({repo,config,ledger,inventory,dependencies = {}},updates,runClass,getBase,emptyReason) {
+async function runBatch({repo,config,ledger,inventory,passId,pilotId,remainingBudget,dependencies = {}},updates,runClass,getBase,emptyReason) {
   await ledger.assertRunnable();
   const deps = {startWorker,openRegistryBridge,runEngine,...dependencies};
-  const run = await ledger.createRun({repository:repo.slug,updates,class:runClass});
+  const run = await ledger.createRun({repository:repo.slug,updates,class:runClass,passId,pilotId});
   const dir = ledger.runDir(run.runId);
   await writePrivateAtomic(join(dir,'inventory.json'),inventory);
   async function finish(result) {
@@ -111,7 +111,10 @@ async function runBatch({repo,config,ledger,inventory,dependencies = {}},updates
     const shared = {repo,runId:run.runId,runDir:dir,branch,image};
     verdict = await withWorker({...shared,role:'engine',seedBundle,baseSha},deps,resources,async worker => {
       const cap = runClass === 'major' ? config.budgets.majorUsd : config.budgets.routineUsd;
-      try { await ledger.reserve(run.runId,cap,config.budgets.dailyUsd); }
+      try {
+        if (remainingBudget && await remainingBudget() < cap) throw Error('Pilot window closed or remaining allowance is insufficient');
+        await ledger.reserve(run.runId,cap,config.budgets.dailyUsd);
+      }
       catch (error) { return {state:'blocked(budget)',reason:error.message}; }
       try {
         for (const update of updates) {
@@ -167,7 +170,7 @@ async function runBatch({repo,config,ledger,inventory,dependencies = {}},updates
     verdict.cleanup = {status:'pending',reason:'Inspect or finish the owned worktree with deps:triage -- finish ' + run.runId};
   }
   const validated = ['candidate-ready','no-change','declined'].includes(verdict.state) ? outcomes : [];
-  const terminal = await finish({...verdict,candidateSha,outcomes:validated,notes,denials,costUsd,resources,commits,
+  const terminal = await finish({...verdict,candidateSha,outcomes:validated,verifiedInputs:validated.length ? inputs : [],notes,denials,costUsd,resources,commits,
     withheldBundle:exported && !['candidate-ready','declined','no-change'].includes(verdict.state) ? candidateBundle : null});
   if (terminal.state !== 'declined') return terminal;
   const cleanup = await finishRunWorktree(creation,{candidateSha});
@@ -181,7 +184,8 @@ export async function runRepository(context) {
   await ledger.assertRunnable();
   ledger.assertLocked();
   const index = await ledger.readUpdates(repo.slug);
-  const remaining = async () => config.budgets.dailyUsd - await ledger.dailySpend();
+  const remaining = async () => Math.min(config.budgets.dailyUsd - await ledger.dailySpend(),
+    context.remainingBudget ? await context.remainingBudget() : Infinity);
   const available = await remaining();
   const {routine,majors,queued,skipped} = planRun(inventory,index,config,{...options,remainingUsd:available});
   if (skipped.some(row => ['not-found','class-mismatch'].includes(row.reason))) throw Error('No matching update in this inventory: ' + options.update);

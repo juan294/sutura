@@ -174,3 +174,12 @@ test('recovery records dead runs even when another engine is still alive', {time
   assert.equal((await ledger.getRun(dead.runId)).state,'interrupted');
   assert.equal((await ledger.getRun(live.runId)).state,'engine-running');
 });
+
+test('the first terminal record freezes its completion timestamp',async t=>{
+  const {ledger,create}=await fixture(t);
+  const run=await create();
+  const saved=await ledger.updateRun(run.runId,{state:'no-change'});
+  assert.equal(saved.completedAt,now().toISOString());
+  await assert.rejects(ledger.updateRun(run.runId,{completedAt:'2026-12-10'}),/immutable/);
+  assert.equal((await ledger.updateRun(run.runId,{cleanup:{status:'retained'}})).completedAt,saved.completedAt);
+});

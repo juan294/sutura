@@ -171,3 +171,10 @@ export async function buildInventory(repo, gh, now, minAgeDays) {
     return { ...inventory, status: 'blocked(inventory)', reason: error.message, pullRequests: [], updates: [] };
   }
 }
+
+export async function repositoryInventory(repo,gh,now,minAgeDays) {
+  if (repo.status === 'blocked(checkout)') {
+    return {repository:repo.slug,status:repo.status,reason:repo.reason,observedAt:now.toISOString(),updates:[],pullRequests:[]};
+  }
+  return buildInventory(repo,gh,now,minAgeDays);
+}

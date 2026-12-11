@@ -158,7 +158,7 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
   async function updateRun(id, patch) {
     requireLock();
     const run = await getRun(id);
-    for (const immutable of ['runId', 'createdAt', 'repository', 'updates', 'hostname', 'ownerPid']) {
+    for (const immutable of ['runId', 'createdAt', 'completedAt', 'passId', 'pilotId', 'repository', 'updates', 'hostname', 'ownerPid']) {
       if (Object.hasOwn(patch, immutable)) throw new Error(`Run field ${immutable} is immutable`);
     }
     if (patch.costUsd != null) nonnegative(patch.costUsd, 'costUsd');
@@ -166,6 +166,7 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
       throw new Error(`Run ${id} is terminal (${run.state})`);
     }
     const next = { ...run, ...patch, updatedAt: timestamp() };
+    if (activeStates.has(run.state) && !activeStates.has(next.state)) next.completedAt = next.updatedAt;
     await writePrivateAtomic(join(runDir(id), 'run.json'), next);
     if (!activeStates.has(next.state)) {
       const index = await readIndex();

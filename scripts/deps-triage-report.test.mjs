@@ -15,3 +15,11 @@ test('withheld changes point to the export, and retry guidance names the exact u
     attempts:{'npm:lib@2':{reasons:['first cause','second cause']}},gates:[{name:'unit',status:'failed',log:'/private/run/gates/unit.log'}]});
   for (const word of ['candidate.bundle','first cause','second cause','--repo example/repo','/private/run/gates/unit.log']) assert.ok(text.includes(word),word);
 });
+
+test('tracking reports distinguish removed branches from actionable verified candidates and give stale age',()=>{
+  const base={runId:'demo',repository:'example/repo',state:'candidate-ready',updates:[],creation:{path:'/candidate'},branch:'deps/demo',candidateSha:'a'.repeat(40)};
+  const text=renderRun({...base,tracking:{state:'integrated-unchanged',reason:'Ancestor proof'},cleanup:{status:'removed',reason:'verified'}});
+  assert.match(text,/integrated-unchanged/);
+  assert.doesNotMatch(text,/Verified local branch|Retained worktree/);
+  assert.match(renderRun({...base,tracking:{state:'stale',ageDays:8,reason:'Awaiting review'}}),/8 days/);
+});

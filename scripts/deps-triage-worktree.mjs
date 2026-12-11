@@ -20,7 +20,7 @@ function requireBranch(branch) {
 
 // The controller alone invokes Git on host checkouts. Never open a repository
 // directory received from the worker or use the worker's .git/config.
-async function safeGit(checkout, { network = false } = {}) {
+export async function safeGit(checkout, { network = false } = {}) {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
   Object.assign(env, { GIT_TERMINAL_PROMPT: '0', GIT_NO_REPLACE_OBJECTS: '1' });
@@ -162,13 +162,14 @@ export async function importCandidateBundle(receipt, bundlePath, expectedSha) {
   return expectedSha;
 }
 
-export async function finishRunWorktree(receipt, { candidateSha, allowUnintegrated = false } = {}) {
+export async function finishRunWorktree(receipt, { candidateSha, expectedTip, allowUnintegrated = false } = {}) {
   let primary;
   let tip;
   try {
     const git = await ownedGit(receipt);
     await requireClean(git);
     tip = await git('rev-parse', 'HEAD');
+    if (expectedTip && tip !== expectedTip) throw new Error('Owner changed the recorded branch tip');
     if (tip !== receipt.baseSha && !(allowUnintegrated && tip === candidateSha)) {
       try {
         const integration = await fetchBase(receipt);
