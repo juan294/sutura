@@ -3,10 +3,14 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { loadConfig } from './deps-triage-config.mjs';
 import { buildInventory } from './deps-triage-inventory.mjs';
 import { writePrivateAtomic } from './fleet-incident-queue.mjs';
+
+import { createLedger } from './deps-triage-ledger.mjs';
+import { finishRunWorktree } from './deps-triage-worktree.mjs';
+import { renderRun } from './deps-triage-report.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const exec = promisify(execFile);
@@ -16,7 +20,7 @@ async function ghRead(argv) {
   return stdout;
 }
 
-export function formatInventory(inventory) {
+export function formatInventory(inventory, attempts = {}) {
   if (inventory.status !== 'ok') return [inventory.repository + ' ' + inventory.status + ' ' + inventory.reason];
   const lines = [inventory.repository + ' ' + inventory.pullRequests.length + ' pull requests, ' + inventory.updates.length + ' updates'];
   const updates = new Map(inventory.updates.map(update => [update.key, update]));
@@ -25,6 +29,11 @@ export function formatInventory(inventory) {
     lines.push('  #' + pr.number + ' ' + pr.checkState + failures + ' ' + pr.title);
     for (const key of pr.updateKeys) {
       const update = updates.get(key);
+      const entry = attempts[key];
+      if (entry?.needsOwner) {
+        lines.push('    ' + key + ' needs-owner · ' + entry.reasons.join(' / ') + ' · deps:triage -- retry --repo ' + inventory.repository + ' --update ' + key);
+        continue;
+      }
       const readiness = update.class === 'unclassified' ? 'needs classification'
         : update.cooling ? 'cooling until ' + update.eligibleAt : 'ready';
       lines.push('    ' + key + ' ' + update.class + ' ' + readiness);
@@ -44,7 +53,14 @@ export async function main(args, {
   root = repositoryRoot, gh = ghRead, now = () => new Date(), output = console.log,
 } = {}) {
   const [command, ...extra] = args[0] === '--' ? args.slice(1) : args;
-  if (command !== 'inventory' || extra.length) throw new Error('Usage: deps:triage -- inventory');
+  const { values, positionals } = parseArgs({args:extra,allowPositionals:true,options:{
+    repo:{type:'string'},update:{type:'string'},reason:{type:'string'},
+  }});
+  const flags = Object.keys(values);
+  const supported = {inventory:[],status:[],run:['repo'],finish:[],resume:['reason'],retry:['repo','update']};
+  if (!Object.hasOwn(supported,command) || flags.some(key => !supported[command].includes(key)) ||
+      positionals.length !== (command === 'finish' ? 1 : 0)) throw new Error('Usage: deps:triage -- inventory | status | run --repo SLUG | finish ID | resume --reason TEXT | retry --repo SLUG --update KEY');
+
   const stateDir = join(root, '.sutura', 'deps-triage');
   if (!(await lstat(join(root, '.sutura'))).isDirectory()) throw new Error('.sutura must be a directory');
   await requirePrivateDirectory(stateDir);
@@ -54,6 +70,41 @@ export async function main(args, {
     throw new Error(configPath + ' must be a private regular file (mode 0600)');
   }
   const config = await loadConfig(configPath);
+  const ledger = createLedger(stateDir,{now});
+  if (command === 'status') { output(JSON.stringify(await ledger.status(),null,2)); return 0; }
+  if (command !== 'inventory') {
+    const release = await ledger.lock();
+    try {
+      if (command === 'resume') { await ledger.resume(values.reason); return 0; }
+      if (command === 'finish') {
+        await ledger.getRun(positionals[0]); // Reject unknown IDs before examining other runs.
+        await ledger.recover();
+        const run = await ledger.getRun(positionals[0]);
+        const { reconcileRunWorkers } = await import('./deps-triage-recovery.mjs');
+        await reconcileRunWorkers(ledger,run);
+        if (!run.creation || run.cleanup?.status === 'removed') { output('No recorded worktree to remove'); return 0; }
+        const cleanup = await finishRunWorktree(run.creation,{candidateSha:run.candidateSha,allowUnintegrated:true});
+        await ledger.updateRun(run.runId,{cleanup});
+        output(JSON.stringify(cleanup));
+        return cleanup.status === 'removed' ? 0 : 1;
+      }
+      const repo = config.repositories.find(item => item.slug === values.repo);
+      if (!repo) throw new Error('Supply --repo with a configured slug');
+      if (command === 'retry') {
+        if (!values.update) throw new Error('Supply --update with an exact update key');
+        const cleared = await ledger.retry(repo.slug,values.update);
+        output(cleared ? 'Retry mark cleared' : 'No retry mark for that update'); return cleared ? 0 : 1;
+      }
+      await ledger.assertRunnable();
+      const { reconcileInterrupted } = await import('./deps-triage-recovery.mjs');
+      await reconcileInterrupted(ledger);
+      const inventory = repo.status === 'blocked(checkout)' ? {status:repo.status,reason:repo.reason,updates:[]} : await buildInventory(repo,gh,now(),config.minAgeDays);
+      const { runRoutine } = await import('./deps-triage-run.mjs');
+      const run = await runRoutine({repo,config,ledger,inventory});
+      output(renderRun(run));
+      return ['candidate-ready','no-change'].includes(run.state) ? 0 : 1;
+    } finally { await release(); }
+  }
   const observed = now();
   const day = observed.toISOString().slice(0, 10);
   const inventoryRoot = join(stateDir, 'inventory');
@@ -69,7 +120,8 @@ export async function main(args, {
       : await buildInventory(repo, gh, observed, config.minAgeDays);
     const filename = repo.slug.replace('/', '__') + '.json';
     await writePrivateAtomic(join(directory, filename), inventory);
-    for (const line of formatInventory(inventory)) output(line.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' '));
+    const attempts = await ledger.readUpdates(repo.slug);
+    for (const line of formatInventory(inventory,attempts)) output(line.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' '));
     if (inventory.status === 'ok') succeeded++;
   }
   return succeeded ? 0 : 1;

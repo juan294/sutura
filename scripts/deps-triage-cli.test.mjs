@@ -80,3 +80,19 @@ test('rejects a public or symlinked private configuration before reading it', { 
   await symlink(outside, config);
   await assert.rejects(main(['inventory'], deps), /config.json.*private regular file/u);
 });
+
+test('status reads a new ledger, and recovery commands identify an unknown run', { timeout: 30_000 }, async t => {
+  const { deps, lines } = await fixture(t);
+  assert.equal(await main(['status'], deps), 0);
+  assert.deepEqual(JSON.parse(lines.join('\n')).runs, []);
+  await assert.rejects(main(['finish','UNKNOWN'], deps), /run ID/);
+  await assert.rejects(main(['resume','--reason','reviewed'], deps), /No recorded safety halt/);
+});
+
+test('inventory readout identifies owner-held updates and includes the retry command', async () => {
+  const {formatInventory} = await import('./deps-triage.mjs');
+  const key = 'npm:test@1';
+  const lines = formatInventory({status:'ok',repository:'example/repo',pullRequests:[{number:1,title:'test',checkState:'red',failingChecks:['CI'],updateKeys:[key]}],updates:[{key,class:'routine',cooling:false}]},
+    {[key]:{needsOwner:true,reasons:['attempt one','attempt two']}});
+  for (const word of ['needs-owner','attempt one','attempt two','--update npm:test@1']) assert.ok(lines.join('\n').includes(word),word);
+});

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { engineArgs, interpretEngine, engineEnv, buildPrompt } from './deps-triage-engine.mjs';
+
+const capture = name => JSON.parse(readFileSync(new URL('./__fixtures__/deps-triage/engine-' + name + '.json', import.meta.url)));
+test('uses the controller-only Claude Max session and exposes only the assigned worker', () => {
+  const args = engineArgs({ config: {maxTurns: 14, allowedTools: ['Bash'], model: 'haiku'}, cap: 2, bridge: {command:'node', args:['bridge.mjs']}, prompt:'apply' });
+  assert.ok(args.includes('--restricted') && args.includes('--strict-mcp-config'));
+  assert.equal(args[args.indexOf('--tools') + 1], 'StructuredOutput');
+  assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__triage__exec,StructuredOutput');
+  assert.equal(args[args.indexOf('--max-budget-usd') + 1], '2');
+  const env = engineEnv({ HOME: '/tmp/test', USER:'owner', PATH:'/bin', GH_TOKEN:'private', ANTHROPIC_API_KEY:'private', CLAUDE_CODE_USE_BEDROCK:'1' });
+  assert.deepEqual(Object.keys(env).filter(k => /TOKEN|API_KEY|BEDROCK/.test(k)), []);
+  assert.match(buildPrompt([{key:'npm_and_yarn:dep@1.2.3'}]), /npm_and_yarn:dep@1.2.3/);
+});
+test('uses observed process, result and denial states', () => {
+  assert.equal(interpretEngine(capture('budget'), 1, false).state, 'failed(budget)');
+  assert.equal(interpretEngine(capture('schema-failure'), 1, false).state, 'failed(engine-output)');
+  assert.equal(interpretEngine(capture('denial'), 0, false).state, 'failed(permission-denied)');
+  assert.equal(interpretEngine(capture('success'), 0, false).state, 'failed(incomplete)');
+  const ok = {...capture('success'), structured_output:{updates:[{key:'a'}],notes:''}};
+  assert.deepEqual(interpretEngine(ok,0,true).outcomes, [{key:'a'}]);
+  assert.equal(interpretEngine(ok,1,true).state,'failed(engine-output)');
+});
+test('the broker rejects unknown arguments and only dispatches the worker argv', async () => {
+  const { workerRequest } = await import('./deps-triage-engine.mjs');
+  const seen = [];
+  const execute = async (...args) => {seen.push(args);return {code:0,stdout:'fixture',stderr:''};};
+  const request = (args,name='exec') => workerRequest({id:1,method:'tools/call',params:{name,arguments:args}},execute);
+  assert.equal((await request({argv:['true'],hostPath:'/tmp'})).error.code,-32602);
+  assert.equal((await request({argv:['true']},'host')).error.code,-32602);
+  assert.deepEqual(seen,[]);
+  assert.equal((await request({argv:['true']})).result.isError,false);
+  assert.deepEqual(seen,[[['true'],{cwd:'/work/repo',timeoutMs:120_000}]]);
+});

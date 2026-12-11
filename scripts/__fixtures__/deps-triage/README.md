@@ -9,3 +9,5 @@ gh api repos/juan294/gh-glance/commits/e62758485b339a036f48641ed4a641b7c0c89e33 
 ```
 
 PR #185 updates Ink. PR #193 updates two CodeQL action paths in one group. Offline tests wrap the captured fields in paginated GraphQL responses and supply synthetic rows for duplicate updates, pending checks, and an author with the wrong actor type.
+
+The four engine fixtures were captured with Claude Code 2.1.345 on 2026-12-11 using Claude Max, the Haiku model, JSON output and temporary directories. The budget and schema-failure fixtures exited 1. The structured success and permission-denial fixtures exited 0. Session, credential-expiry and tool-call identifiers are redacted. The denial's response is shortened. The budget fixture used a $0.0001 threshold after the $0.01 probes completed below their threshold.

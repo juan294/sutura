@@ -1,0 +1,42 @@
+import { rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { writePrivateAtomic } from './fleet-incident-queue.mjs';
+
+export function renderRun(run) {
+  const lines = ['# Dependency triage', '', run.repository + ' · ' + run.state, '', 'Run ' + run.runId];
+  if (run.reason) lines.push('', run.reason);
+  if (run.creation) lines.push('Retained worktree ' + run.creation.path);
+  if (run.state === 'candidate-ready') lines.push('Verified local branch ' + run.branch + ' · ' + run.candidateSha);
+  else if (run.withheldBundle) lines.push('Withheld Git bundle ' + run.withheldBundle + ' · ' + run.candidateSha + ' (local branch remains at base)');
+  lines.push('API-equivalent usage ' + (run.costUsd == null ? 'unmeasured' : '$' + run.costUsd), '', '## Updates', '');
+  const outcomes = new Map((run.outcomes ?? []).map(o => [o.key,o]));
+  for (const update of run.updates) {
+    const o = outcomes.get(update.key);
+    lines.push('- ' + update.key + ' · ' + (o ? [o.outcome,o.reason,...(o.commits ?? [])].filter(Boolean).join(' · ') : 'no validated outcome'));
+  }
+  for (const key of run.needsOwner ?? []) {
+    const reasons = run.attempts?.[key]?.reasons ?? [];
+    lines.push('- ' + key + ' · needs-owner · ' + reasons.join(' / '),
+      '  deps:triage -- retry --repo ' + run.repository + ' --update ' + key);
+  }
+  lines.push('', '## Gates', '');
+  for (const g of run.gates ?? []) lines.push('- ' + g.name + ' · ' + g.status + ' · exit ' + g.code + ' · ' + g.durationMs + ' ms · ' + g.log);
+  lines.push('', '## Changes outside manifests and lockfiles', '');
+  for (const file of run.outsideManifests ?? []) lines.push('- ' + file.path + (file.sensitive ? ' · sensitive' : ''));
+  for (const p of run.policy ?? []) if (!p.passed) lines.push('- ' + (p.check ?? p.name) + ' · ' + JSON.stringify(p.evidence ?? p));
+  if (run.denials?.length) lines.push('', 'Denied tools', ...run.denials.map(d => '- ' + d.tool_name + ' ' + JSON.stringify(d.tool_input)));
+  if (run.notes) lines.push('', run.notes);
+  if (run.resources) lines.push('', 'Worker cleanup', ...run.resources.map(r => '- ' + r));
+  if (run.state === 'failed(permission-denied)') lines.push('', 'Inspect engine-result.json for the denied tool and its arguments. The approved isolation boundary permits only the worker tool.');
+  if (run.state === 'blocked(engine-auth)') lines.push('', 'Sign in with the configured Claude Max account and recheck claude auth status.');
+  if (run.state === 'failed(safety)') lines.push('', 'Inspect the evidence before deps:triage resume.');
+  return lines.join('\n') + '\n';
+}
+
+export async function writeReport(dir,run) {
+  await writePrivateAtomic(join(dir,'report.json'),run);
+  const tmp = join(dir,'.' + randomUUID() + '.md');
+  await writeFile(tmp,renderRun(run),{mode:0o600,flag:'wx'});
+  await rename(tmp,join(dir,'report.md'));
+}
