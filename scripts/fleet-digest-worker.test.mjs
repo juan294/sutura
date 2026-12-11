@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { evaluateFleetDigest } from './fleet-digest-worker.mjs';
+import { DIGEST_WORKER_TIMEOUT_MS, evaluateFleetDigest } from './fleet-digest-worker.mjs';
 import { readDigestSnapshot } from './fleet-digest-email.mjs';
 import { digest } from './fleet-incident-queue.mjs';
 import { persistIncidentEvidence, sealIncidentEvidence, verificationContractDigest } from './fleet-incident-evidence.mjs';
@@ -76,6 +76,17 @@ test('a failed worker reports its exit status and own error in the evaluation fa
   const f=await fixture(t);
   await assert.rejects(evaluateFleetDigest({ output: f.output, configPath: join(f.output,'missing-config.json'), collectionFailed: false }),
     error => /Weekly digest evaluation failed/u.test(error.message) && /exit 1/u.test(error.message) && /ENOENT/u.test(error.message));
+});
+
+test('the default worker timeout leaves room for a throttled launchd projection', () => {
+  // Under launchd Background QoS the real 453 MB projection passed 45 s and was killed (2026-12-11).
+  assert.ok(DIGEST_WORKER_TIMEOUT_MS >= 10 * 60_000);
+});
+
+test('a worker that outlives its timeout is reported as killed', async t => {
+  const f=await fixture(t); await f.append(f.record(0)); await f.append(f.record(1));
+  await assert.rejects(evaluateFleetDigest({ output: f.output, configPath: join(f.output,'config.json'), collectionFailed: false, timeoutMs: 1 }),
+    error => /killed by SIGTERM/u.test(error.message));
 });
 
 test('conflicting companion source cannot replace a valid scoped snapshot', async t => {

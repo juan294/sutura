@@ -18,13 +18,15 @@ export async function withDigestEvaluation(collect, evaluate) {
     try { await evaluate(Boolean(failure)); } catch (error) { if (!failure) throw error; }
   }
 }
-export async function evaluateFleetDigest({ output, configPath, collectionFailed }) {
+// The lock prevents overlap, so this bound only stops a hung worker; launchd Background QoS throttles projection heavily.
+export const DIGEST_WORKER_TIMEOUT_MS = 10 * 60_000;
+export async function evaluateFleetDigest({ output, configPath, collectionFailed, timeoutMs = DIGEST_WORKER_TIMEOUT_MS }) {
   const directory = join(output, 'weekly-digest');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   try {
     const result = await execFile('python3', [join(HERE, 'fleet-digest-lock.py'), join(directory, 'writer.lock'),
       process.execPath, fileURLToPath(import.meta.url), resolve(configPath), resolve(output), String(collectionFailed)],
-    { timeout: 45_000, maxBuffer: 64 * 1024 });
+    { timeout: timeoutMs, maxBuffer: 64 * 1024 });
     return JSON.parse(result.stdout);
   } catch (error) {
     if (error.code === 75) return { status: 'busy', nextAction: 'Another collector holds the OS digest lock.' };
