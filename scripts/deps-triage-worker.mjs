@@ -200,7 +200,8 @@ function environment(repo) {
   }
   return {
     ...values, HOME: '/home/node', USER: 'node', TMPDIR: '/tmp',
-    PATH: '/usr/local/bin:/usr/bin:/bin' + (repo.install?.[0] === 'pnpm' ? ':/home/node/.local/bin' : ''),
+    PATH: '/usr/local/bin:/usr/bin:/bin' + (repo.install?.[0] === 'pnpm' ? ':/work/.pnpm-tools/bin' : ''),
+    ...(repo.install?.[0] === 'pnpm' ? {pnpm_config_store_dir:'/work/.pnpm-store'} : {}),
     ...(repo.prismaEngineDownloads === true ? {PRISMA_ENGINES_MIRROR:'http://127.0.0.1:4873/prisma'} : {}),
     GIT_AUTHOR_NAME: 'Dependency triage', GIT_AUTHOR_EMAIL: 'deps@localhost', GIT_COMMITTER_NAME: 'Dependency triage', GIT_COMMITTER_EMAIL: 'deps@localhost',
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',

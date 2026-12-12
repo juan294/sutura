@@ -18,7 +18,7 @@ const cwd = '/work/repo';
 export function gateProfile(repo) {
   const profile = {integrationBranch:repo.integrationBranch,image:workerImage,install:repo.install ?? null,
     ...(repo.prismaEngineDownloads ? {prismaEngineDownloads:true} : {}),
-    ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v1'} : {}),
+    ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v2'} : {}),
     env:Object.entries(repo.env ?? {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0),
     gates:repo.gates.map(({name,command,timeoutMinutes}) => ({name,command,timeoutMinutes}))};
   return createHash('sha256').update(JSON.stringify(profile)).digest('hex');
@@ -39,12 +39,15 @@ async function bootstrapPnpm(worker,options) {
   const manifest = JSON.parse(await workerGit(worker,'show','HEAD:package.json'));
   const pin = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(manifest.packageManager);
   if (!pin) throw Error('A pnpm install needs packageManager pinned as pnpm@<major>.<minor>.<patch>');
-  const argv = ['npm','install','--global','--prefix','/home/node/.local','--ignore-scripts','--no-fund','--no-audit',pin[0]];
+  const argv = ['npm','install','--global','--prefix','/work/.pnpm-tools','--ignore-scripts','--no-fund','--no-audit',pin[0]];
   const result = await worker.execute(argv,{cwd,timeoutMs:5*60_000});
   await writePrivateAtomic(join(options.runDir,'pnpm-' + options.role + '.json'),{packageManager:pin[0],...result});
   if (result.code !== 0) throw Error('Worker pnpm setup failed: ' + (result.stderr || result.stdout || '').slice(-1800));
   const version = await worker.execute(['pnpm','--version'],{cwd,timeoutMs:30_000});
-  if (version.code !== 0 || version.stdout.trim() !== pin[1]) throw Error('Worker did not provide ' + pin[0]);
+  if (version.code !== 0 || version.stdout.trim() !== pin[1]) {
+    const detail = (version.stderr || version.stdout || '').trim().slice(-1800);
+    throw Error('Worker did not provide ' + pin[0] + ' (exit ' + version.code + '): ' + detail);
+  }
 }
 
 async function provision(options,dependencies,resources) {

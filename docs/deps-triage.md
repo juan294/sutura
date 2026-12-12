@@ -8,7 +8,7 @@ Use a permanent checkout for a scheduled installation. Install the workspace dep
 
 Create `.sutura/deps-triage/` with mode 0700 and a regular `config.json` inside it with mode 0600. Start with `docs/adoption/deps-triage-config.example.json`. Set the repository slugs, absolute primary checkout paths, integration branches, install commands, verification commands and timeouts. Keep the configured worktree root outside all project checkouts. The repository environment field is for synthetic test values. Store private repository names and measurements in the ignored state directory.
 
-For a repository with a `pnpm` install command, declare an exact version in the root manifest’s `packageManager` field (for example, `pnpm@11.28.6`). Each install worker uses the npm bridge to install and check that version in its private home directory. Every gate can invoke the same `pnpm` executable.
+For a repository with a `pnpm` install command, declare an exact version in the root manifest’s `packageManager` field (for example, `pnpm@11.28.6`). Each install worker uses the npm bridge to install and check that version on its executable work volume outside the checkout. Every gate can invoke the same `pnpm` executable.
 
 Set `prismaEngineDownloads` to `true` only for an approved repository that needs Prisma's schema engine. The container uses a loopback mirror. The controller accepts reads for the Linux ARM64 OpenSSL 3 schema-engine archive and its checksums under the matching 40-character commit path on `binaries.prisma.sh`. The bridge rejects redirects. The default configuration permits only the npm registry.
 

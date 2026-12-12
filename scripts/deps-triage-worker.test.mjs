@@ -228,7 +228,8 @@ test('opt-in mirror and pnpm binaries stay inside the worker', async t => {
   try {
     const argv = state.commands.find(argv=>argv.includes('create'));
     assert.ok(argv.includes('PRISMA_ENGINES_MIRROR=http://127.0.0.1:4873/prisma'));
-    assert.ok(argv.includes('PATH=/usr/local/bin:/usr/bin:/bin:/home/node/.local/bin'));
+    assert.ok(argv.includes('PATH=/usr/local/bin:/usr/bin:/bin:/work/.pnpm-tools/bin'));
+    assert.ok(argv.includes('pnpm_config_store_dir=/work/.pnpm-store'));
     assert.ok(argv.includes('--network=none'));
   } finally { await worker.close(); }
 });

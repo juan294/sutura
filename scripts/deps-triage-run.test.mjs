@@ -478,6 +478,7 @@ test('pnpm workers bootstrap the exact manifest version before repository instal
     const commands=calls.filter(([r])=>r===role).map(([,argv])=>argv);
     assert.ok(commands[0].includes('pnpm@11.28.6'));
     assert.ok(commands[0].includes('--ignore-scripts'));
+    assert.equal(commands[0][commands[0].indexOf('--prefix') + 1],'/work/.pnpm-tools');
     assert.deepEqual(commands.slice(1),[['pnpm','--version'],f.repo.install]);
   }
 });
