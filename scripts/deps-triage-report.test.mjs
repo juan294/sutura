@@ -23,3 +23,11 @@ test('tracking reports distinguish removed branches from actionable verified can
   assert.doesNotMatch(text,/Verified local branch|Retained worktree/);
   assert.match(renderRun({...base,tracking:{state:'stale',ageDays:8,reason:'Awaiting review'}}),/8 days/);
 });
+
+test('infrastructure holds report both infrastructure reasons and the existing retry command', () => {
+  const key = 'npm:lib@2';
+  const report = renderRun({runId:'fixture',repository:'example/repo',updates:[],state:'failed(gates)',needsOwner:[key],
+    attempts:{[key]:{infrastructureHold:true,infrastructureReasons:['worker timeout','provider outage'],failedAttempts:1,reasons:['unrelated old compile error']}}});
+  assert.match(report,/infrastructure-hold · worker timeout \/ provider outage/);
+  assert.match(report,/retry --repo example\/repo --update npm:lib@2/);
+});

@@ -115,3 +115,20 @@ test('schedule settings and pilot thresholds have validated defaults and overrid
   config.schedule.hour=24;
   await assert.rejects(read,/schedule.hour/);
 });
+
+test('Prisma engine downloads require a per-repository boolean and checksum verification', async t => {
+  const {config,read} = await fixture(t);
+  const repo = config.repositories[0];
+  assert.equal((await read()).repositories[0].prismaEngineDownloads,false);
+  repo.prismaEngineDownloads = true;
+  assert.equal((await read()).repositories[0].prismaEngineDownloads,true);
+  for (const invalid of ['true',1,null,{}]) {
+    repo.prismaEngineDownloads = invalid;
+    await assert.rejects(read,/repositories\[0\]\.prismaEngineDownloads/);
+  }
+  repo.prismaEngineDownloads = false;
+  for (const key of ['PRISMA_ENGINES_MIRROR','PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING','PRISMA_BINARIES_MIRROR']) {
+    repo.env = {[key]:'fixture'};
+    await assert.rejects(read,/reserved environment variable/);
+  }
+});

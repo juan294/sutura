@@ -99,6 +99,7 @@ test('creates a labelled offline disposable worker and records its identity befo
   const worker = await startWorker(args, { launch });
   const create = state.commands.find(argv => argv.includes('create') && argv.includes('--name'));
   for (const flag of ['--pull=never', '--network=none', '--read-only', '--cap-drop=ALL', '--user=1000:1000']) assert.ok(create.includes(flag), flag);
+  assert.ok(!create.some(arg => arg.startsWith('PRISMA_ENGINES_MIRROR=')));
   assert.ok(create.includes('CI=true'));
   assert.ok(create.includes('HOME=/home/node'));
   assert.ok(create.includes('pnpm_config_registry=http://127.0.0.1:4873/'));
@@ -185,7 +186,7 @@ test('replacement verifiers have distinct owned receipts and accept only positiv
 
 test('rejects user overrides for pnpm and Corepack registry configuration before allocation', { timeout: 30000 }, async t => {
   const { args, launch, state } = await fixture(t);
-  for (const key of ['PNPM_CONFIG_REGISTRY', 'pnpm_config_registry', 'COREPACK_NPM_REGISTRY']) {
+  for (const key of ['PNPM_CONFIG_REGISTRY', 'pnpm_config_registry', 'COREPACK_NPM_REGISTRY','PRISMA_ENGINES_MIRROR','PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING']) {
     await assert.rejects(startWorker({ ...args, repo: { ...args.repo, env: { [key]: 'https://example.invalid' } } }, { launch }), /environment/iu);
   }
   assert.equal(state.commands.length, 0);
@@ -219,4 +220,15 @@ test('Docker process loss differs from a nonzero command exit in a running worke
   assert.equal(worker.failure,undefined);
   await assert.rejects(worker.execute(['expire-instance']),/worker unavailable/i);
   assert.match(worker.failure,/unavailable/i);
+});
+
+test('opt-in mirror and pnpm binaries stay inside the worker', async t => {
+  const {args,state,launch} = await fixture(t);
+  const worker = await startWorker({...args,repo:{...args.repo,prismaEngineDownloads:true,install:['pnpm','install']}},{launch});
+  try {
+    const argv = state.commands.find(argv=>argv.includes('create'));
+    assert.ok(argv.includes('PRISMA_ENGINES_MIRROR=http://127.0.0.1:4873/prisma'));
+    assert.ok(argv.includes('PATH=/usr/local/bin:/usr/bin:/bin:/home/node/.local/bin'));
+    assert.ok(argv.includes('--network=none'));
+  } finally { await worker.close(); }
 });

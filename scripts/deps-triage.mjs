@@ -42,8 +42,9 @@ export function formatInventory(inventory, attempts = {}) {
         lines.push('    ' + key + ' declined at ' + update.version + ' · ' + entry.citedPath);
         continue;
       }
-      if (reason === 'needs-owner') {
-        lines.push('    ' + key + ' needs-owner · ' + entry.reasons.join(' / ') + ' · deps:triage -- retry --repo ' + inventory.repository + ' --update ' + key);
+      if (reason === 'needs-owner' || reason === 'infrastructure-hold') {
+        const reasons = reason === 'infrastructure-hold' ? entry.infrastructureReasons : entry.reasons;
+        lines.push('    ' + key + ' ' + reason + ' · ' + reasons.join(' / ') + ' · deps:triage -- retry --repo ' + inventory.repository + ' --update ' + key);
         continue;
       }
       const readiness = update.class === 'unclassified' ? 'needs classification'

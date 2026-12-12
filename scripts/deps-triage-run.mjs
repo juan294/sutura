@@ -17,6 +17,8 @@ const cwd = '/work/repo';
 
 export function gateProfile(repo) {
   const profile = {integrationBranch:repo.integrationBranch,image:workerImage,install:repo.install ?? null,
+    ...(repo.prismaEngineDownloads ? {prismaEngineDownloads:true} : {}),
+    ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v1'} : {}),
     env:Object.entries(repo.env ?? {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0),
     gates:repo.gates.map(({name,command,timeoutMinutes}) => ({name,command,timeoutMinutes}))};
   return createHash('sha256').update(JSON.stringify(profile)).digest('hex');
@@ -33,6 +35,18 @@ async function workerGit(worker,...argv) {
   return r.stdout.trimEnd();
 }
 
+async function bootstrapPnpm(worker,options) {
+  const manifest = JSON.parse(await workerGit(worker,'show','HEAD:package.json'));
+  const pin = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(manifest.packageManager);
+  if (!pin) throw Error('A pnpm install needs packageManager pinned as pnpm@<major>.<minor>.<patch>');
+  const argv = ['npm','install','--global','--prefix','/home/node/.local','--ignore-scripts','--no-fund','--no-audit',pin[0]];
+  const result = await worker.execute(argv,{cwd,timeoutMs:5*60_000});
+  await writePrivateAtomic(join(options.runDir,'pnpm-' + options.role + '.json'),{packageManager:pin[0],...result});
+  if (result.code !== 0) throw Error('Worker pnpm setup failed: ' + (result.stderr || result.stdout || '').slice(-1800));
+  const version = await worker.execute(['pnpm','--version'],{cwd,timeoutMs:30_000});
+  if (version.code !== 0 || version.stdout.trim() !== pin[1]) throw Error('Worker did not provide ' + pin[0]);
+}
+
 async function provision(options,dependencies,resources) {
   const worker = await dependencies.startWorker(options);
   let stopBridge;
@@ -45,11 +59,12 @@ async function provision(options,dependencies,resources) {
   }
   try {
     if (options.role !== 'verify') {
-      stopBridge = await dependencies.openRegistryBridge(worker.spawn);
+      stopBridge = await dependencies.openRegistryBridge(worker.spawn,{prismaEngineDownloads:options.repo.prismaEngineDownloads === true});
       if (options.repo.install) {
+        if (options.repo.install[0] === 'pnpm') await bootstrapPnpm(worker,options);
         const result = await worker.execute(options.repo.install,{cwd,timeoutMs:30*60_000});
         await writePrivateAtomic(join(options.runDir,'install-' + options.role + '.json'),result);
-        if (result.code !== 0) throw new Error(options.role + ' install failed: ' + result.stderr.slice(-1800));
+        if (result.code !== 0) throw new Error(options.role + ' install failed: ' + (result.stderr || result.stdout || '').slice(-1800));
       }
     }
     return {worker,close};
@@ -123,7 +138,7 @@ async function runBatch({repo,config,ledger,inventory,passId,pilotId,remainingBu
   async function finish(result) {
     await ledger.updateRun(run.runId,result);
     const attempts = await ledger.readUpdates(repo.slug);
-    const saved = await ledger.updateRun(run.runId,{attempts,needsOwner:Object.keys(attempts).filter(key => attempts[key].needsOwner)});
+    const saved = await ledger.updateRun(run.runId,{attempts,needsOwner:Object.keys(attempts).filter(key => attempts[key].needsOwner || attempts[key].infrastructureHold)});
     await writeReport(dir,saved);
     return saved;
   }

@@ -429,10 +429,55 @@ test('all-green base controls expose the gate receipts if a gate dirties the che
 
 test('provider 429 preserves measured spend and the retry allowance', bounded, async t => {
   const f = await setup(t);
-  f.dependencies.runEngine = async () => ({code:1,raw:{api_error_status:429,is_error:true,subtype:'error_during_execution',total_cost_usd:0.19}});
+  let starts = 0;
+  f.dependencies.runEngine = async () => {
+    starts++;
+    return {code:1,raw:{api_error_status:429,is_error:true,subtype:'error_during_execution',total_cost_usd:0.19}};
+  };
   const run = await f.run();
   assert.equal(run.state,'failed(engine-output)');
   assert.equal(run.attemptChargeable,false);
   assert.equal(run.costUsd,0.19);
-  assert.equal((await f.ledger.readUpdates(slug))[input[0].key],undefined);
+  const entry = (await f.ledger.readUpdates(slug))[input[0].key];
+  assert.equal(entry.failedAttempts,0);
+  assert.equal(entry.needsOwner,false);
+  assert.equal(entry.infrastructureReasons.length,1);
+  const second = await f.run();
+  assert.ok(second.needsOwner.includes(input[0].key));
+  const held = await f.run();
+  assert.equal(held.state,'no-change');
+  assert.equal(held.skipped.find(u=>u.key===input[0].key)?.reason,'infrastructure-hold');
+  assert.equal(starts,2);
+});
+
+test('pnpm workers bootstrap the exact manifest version before repository install and forward the mirror opt-in', bounded, async t => {
+  const f = await setup(t);
+  f.repo.install = ['pnpm','install','--frozen-lockfile'];
+  f.repo.prismaEngineDownloads = true;
+  const calls = [];
+  const original = f.dependencies.startWorker;
+  f.dependencies.openRegistryBridge = async (_spawn, options) => {
+    assert.equal(options?.prismaEngineDownloads,true);
+    return async () => {};
+  };
+  f.dependencies.startWorker = async args => {
+    const w = await original(args), execute=w.execute;
+    w.execute = async (argv,opts) => {
+      if (argv.join(' ') === 'git show HEAD:package.json') return {code:0,stdout:'{"packageManager":"pnpm@11.28.6"}'};
+      if (argv[0] === 'npm' || argv[0] === 'pnpm') {
+        calls.push([args.role,argv]);
+        return {code:0,stdout:argv[1]==='--version'?'11.28.6\n':'',stderr:''};
+      }
+      return execute(argv,opts);
+    };
+    return w;
+  };
+  const run = await f.run();
+  assert.equal(run.state,'candidate-ready',run.reason);
+  for (const role of ['engine','verify-1']) {
+    const commands=calls.filter(([r])=>r===role).map(([,argv])=>argv);
+    assert.ok(commands[0].includes('pnpm@11.28.6'));
+    assert.ok(commands[0].includes('--ignore-scripts'));
+    assert.deepEqual(commands.slice(1),[['pnpm','--version'],f.repo.install]);
+  }
 });

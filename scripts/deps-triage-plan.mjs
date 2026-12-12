@@ -21,6 +21,7 @@ function uniqueUpdates(updates) {
 export function skipReason(update, state) {
   if (state?.declined) return 'declined';
   if (state?.needsOwner || state?.failedAttempts >= 2) return 'needs-owner';
+  if (state?.infrastructureHold) return 'infrastructure-hold';
   if (state?.pendingCandidate) return 'pending-candidate';
   if (!['routine', 'major'].includes(update.class)) return 'unclassified';
   if (update.cooling) return 'cooling';

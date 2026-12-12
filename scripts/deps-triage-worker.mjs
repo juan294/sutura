@@ -190,15 +190,18 @@ export async function closeRecordedWorker(runDir, role, { launch = launchDocker,
   return receipt;
 }
 
-function environment(values = {}) {
+function environment(repo) {
+  const values = repo.env ?? {};
   for (const [key, value] of Object.entries(values)) {
     if (!/^[a-z_][\w]*$/iu.test(key) || typeof value !== 'string' || value.includes('\0') ||
-        /^(?:GIT_|GH_|GITHUB_|DOCKER_|SSH_|CLAUDE_|ANTHROPIC_|LD_|DYLD_|NPM_CONFIG_|PNPM_CONFIG_|COREPACK_|PATH$|HOME$|NODE_OPTIONS$|BASH_ENV$|ENV$)/iu.test(key)) {
+        /^(?:GIT_|GH_|GITHUB_|DOCKER_|SSH_|CLAUDE_|ANTHROPIC_|LD_|DYLD_|NPM_CONFIG_|PNPM_CONFIG_|COREPACK_|PRISMA_(?:BINARIES_MIRROR|ENGINES_MIRROR|ENGINES_CHECKSUM_IGNORE_MISSING)$|PATH$|HOME$|NODE_OPTIONS$|BASH_ENV$|ENV$)/iu.test(key)) {
       throw new Error('Invalid synthetic worker environment key ' + key);
     }
   }
   return {
-    ...values, HOME: '/home/node', USER: 'node', TMPDIR: '/tmp', PATH: '/usr/local/bin:/usr/bin:/bin',
+    ...values, HOME: '/home/node', USER: 'node', TMPDIR: '/tmp',
+    PATH: '/usr/local/bin:/usr/bin:/bin' + (repo.install?.[0] === 'pnpm' ? ':/home/node/.local/bin' : ''),
+    ...(repo.prismaEngineDownloads === true ? {PRISMA_ENGINES_MIRROR:'http://127.0.0.1:4873/prisma'} : {}),
     GIT_AUTHOR_NAME: 'Dependency triage', GIT_AUTHOR_EMAIL: 'deps@localhost', GIT_COMMITTER_NAME: 'Dependency triage', GIT_COMMITTER_EMAIL: 'deps@localhost',
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
     GIT_ASKPASS: '/bin/false', GIT_SSH_COMMAND: '/bin/false', GIT_CONFIG_COUNT: '2',
@@ -238,7 +241,7 @@ export async function startWorker({ runId, runDir, repo, role = 'engine', branch
   }
   await privateDir(runDir);
   const path = receiptPath(runDir, role);
-  const env = environment(repo.env);
+  const env = environment(repo);
   const seedInfo = await lstat(seedBundle);
   if (!seedInfo.isFile() || seedInfo.size > maxBundle) throw new Error('Seed bundle must be a bounded regular file');
   const {context, daemon, endpoint, imageInfo} = await preflightWorker(image,{launch});

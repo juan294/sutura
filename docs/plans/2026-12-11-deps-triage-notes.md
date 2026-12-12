@@ -34,7 +34,7 @@ The following review findings remain open for their respective phases.
 
 - Phase 2 must bind outcomes to actual dependency changes and recheck HEAD and cleanliness after gates. Remote evidence must also run on failure. Retry and decline state must be scoped by repository and update.
 - Phase 4 must preserve ambiguous integration evidence and avoid superseding unrelated majors. A schedule installation must preserve existing jobs and plists with an unowned identity.
-- Phase 4 requires an approved LaunchAgent and pilot start. Phase 5 requires an explicit set of repositories to pause and separate authorization for any hosted change. Sutura's publication lockdown remains in force.
+- Phase 4 requires an approved LaunchAgent and pilot start. Phase 5 requires an explicit set of repositories to pause and separate authorization for any hosted change. A push requires separate owner authorization.
 
 The implementation worktree and its private inventory remain owned by this task pending continuation. No pilot candidate worktrees, task services, schedulers or hosted changes were created. Preserve the private state before final integration and worktree removal.
 
@@ -107,7 +107,7 @@ The private local-integration/original-state archive preserves all 66 state file
 
 ## Phase 5 hosted decision pending
 
-At local implementation closeout, the requested repository scope for a hosted pause had not been confirmed. No hosted variable was changed and no pause decision record was created. The future failed-CI skip observation can only be verified after an authorized pause and an actual failed run. Sutura remains under its separate publication lockdown.
+At local implementation closeout, the requested repository scope for a hosted pause had not been confirmed. No hosted variable was changed and no pause decision record was created. The future failed-CI skip observation can only be verified after an authorized pause and an actual failed run. The local commits were held pending push authorization.
 
 ## Validation repairs on the local integration branch
 
@@ -126,3 +126,9 @@ The repair starts from `d3a81fc`. The three trial runs consumed $1.2240418 in me
 | VAL-13 | Ledger discovery ignores unrelated filenames while retaining validation of recognized run records. |
 
 The full PTY check stays in the gate list. The pilot, scheduler and hosted pause each retain their existing owner gate. The remaining validation findings are recorded in the private validation report.
+
+## Worker setup after base controls
+
+The first controls consumed zero engine budget and produced no candidate. The public repository passed seven gates and reached the full terminal suite’s 60-minute cutoff. Its private configuration now uses the repository’s two CI selections. The governor selection has 20 minutes and the remaining files have 75 minutes on the two-CPU worker. Both run sequentially.
+
+The owner authorized an opt-in mirror for the ARM64 Prisma schema engine and its checksums and a new round of sequential base controls. Each pnpm install worker provisions the version pinned in the checkout. Two consecutive reserved infrastructure failures now hold a version-specific update for owner review under REV-01. The hold is distinct from the dependency retry limit. No engine run, pilot start, schedule installation or push is part of these controls.

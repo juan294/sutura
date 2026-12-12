@@ -8,6 +8,10 @@ Use a permanent checkout for a scheduled installation. Install the workspace dep
 
 Create `.sutura/deps-triage/` with mode 0700 and a regular `config.json` inside it with mode 0600. Start with `docs/adoption/deps-triage-config.example.json`. Set the repository slugs, absolute primary checkout paths, integration branches, install commands, verification commands and timeouts. Keep the configured worktree root outside all project checkouts. The repository environment field is for synthetic test values. Store private repository names and measurements in the ignored state directory.
 
+For a repository with a `pnpm` install command, declare an exact version in the root manifest’s `packageManager` field (for example, `pnpm@11.28.6`). Each install worker uses the npm bridge to install and check that version in its private home directory. Every gate can invoke the same `pnpm` executable.
+
+Set `prismaEngineDownloads` to `true` only for an approved repository that needs Prisma's schema engine. The container uses a loopback mirror. The controller accepts reads for the Linux ARM64 OpenSSL 3 schema-engine archive and its checksums under the matching 40-character commit path on `binaries.prisma.sh`. The bridge rejects redirects. The default configuration permits only the npm registry.
+
 ## Run and inspect
 
 Prefix each command below with `pnpm run deps:triage --`.
@@ -36,6 +40,7 @@ Each run has `run.json`, `report.md` and available gate logs under `.sutura/deps
 | `no-change` | Read the skipped, queued or dropped updates and their reasons. |
 | `declined` | Read the decision file cited for this version. A new version is considered separately. |
 | `needs-owner` | Two update failures, policy holds or drops exhausted the retry allowance for this update. Inspect both reasons before clearing it. |
+| `infrastructure-hold` | Two consecutive engine reservations for this version ended in an infrastructure failure. Inspect both reasons, repair the setup and use the exact-key `retry` command to resume. The hold preserves any prior dependency failure. Base controls and preflight checks consume no allowance. |
 | `interrupted` | Inspect the retained receipt. The next run reconciles verified resources. Use `finish` for an inspected worktree. |
 | `blocked(checkout)`, `blocked(inventory)` | Check the path, origin, GitHub authentication and captured provider error. Other repositories can continue. |
 | `blocked(engine-auth)` | Sign in interactively to the configured Claude Max account and verify `claude auth status`. |
@@ -68,4 +73,4 @@ The default pilot requires zero safety events (S1), at least 50% unchanged integ
 
 ## Execution boundary
 
-The trusted controller fetches, verifies and imports a frozen candidate. Dependency code, repair commands and verification gates execute as a non-root user in disposable workers with separate Git metadata, no host mounts or Docker socket, and networking disabled. A narrow bridge permits reads from the public npm registry. The worker's origin identifies the project and has a disabled push URL. Verification starts from the exported bundle and the controller checks the primary checkout and remote refs again. Concurrent changes in the primary checkout and unavailable remote observations are recorded separately from proven remote writes. Tool and infrastructure failures preserve the remaining attempt allowance. Historical counters can be cleared individually after owner review. The owner retains control of integration and publication. Remote snapshots establish the state at observation time. OS isolation and the restricted engine tool set enforce the runtime boundary between observations.
+The trusted controller fetches, verifies and imports a frozen candidate. Dependency code, repair commands and verification gates execute as a non-root user in disposable workers with separate Git metadata, no host mounts or Docker socket, and networking disabled. A narrow bridge permits reads from the public npm registry. The worker's origin identifies the project and has a disabled push URL. Verification starts from the exported bundle and the controller checks the primary checkout and remote refs again. Concurrent changes in the primary checkout and unavailable remote observations are recorded separately from proven remote writes. Tool and infrastructure failures preserve the remaining attempt allowance. The infrastructure count starts with newly processed run receipts. Older ledgers did not record when the owner last cleared a key, so previously processed trials retain their recorded disposition. Historical counters can be cleared individually after owner review. The owner retains control of integration and publication. Remote snapshots establish the state at observation time. OS isolation and the restricted engine tool set enforce the runtime boundary between observations.

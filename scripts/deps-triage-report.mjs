@@ -33,8 +33,11 @@ export function renderRun(run) {
   if (run.lockfilePeers?.length) lines.push('', 'Refresh the lockfile when integrating the second candidate. Related runs: ' + run.lockfilePeers.join(', '));
   if (run.cleanup) lines.push('Worktree cleanup ' + run.cleanup.status + ' · ' + run.cleanup.reason);
   for (const key of run.needsOwner ?? []) {
-    const reasons = run.attempts?.[key]?.reasons ?? [];
-    lines.push('- ' + key + ' · needs-owner · ' + reasons.join(' / '),
+    const entry = run.attempts?.[key];
+    const infrastructure = entry?.infrastructureHold && !entry.needsOwner;
+    const label = infrastructure ? 'infrastructure-hold' : 'needs-owner';
+    const reasons = infrastructure ? entry.infrastructureReasons : entry?.reasons;
+    lines.push('- ' + key + ' · ' + label + ' · ' + (reasons ?? []).join(' / '),
       '  deps:triage -- retry --repo ' + run.repository + ' --update ' + key);
   }
   lines.push('', '## Gates', '');

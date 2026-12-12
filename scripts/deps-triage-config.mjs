@@ -9,7 +9,7 @@ const schema = 'sutura-deps-triage-config-v1';
 const defaultRoot = '~/.local/state/sutura/deps-triage/worktrees';
 const projectRoot = resolve(import.meta.dirname, '..');
 const slugPattern = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/iu;
-const reservedEnv = /^(?:GIT_|GH_|GITHUB_|SSH_|CLAUDE_|ANTHROPIC_|DYLD_|LD_|PATH$|HOME$|USER$|SHELL$|TMPDIR$|NODE_OPTIONS$|BASH_ENV$|ENV$)/iu;
+const reservedEnv = /^(?:GIT_|GH_|GITHUB_|PRISMA_(?:BINARIES_MIRROR|ENGINES_MIRROR|ENGINES_CHECKSUM_IGNORE_MISSING)$|SSH_|CLAUDE_|ANTHROPIC_|DYLD_|LD_|PATH$|HOME$|USER$|SHELL$|TMPDIR$|NODE_OPTIONS$|BASH_ENV$|ENV$)/iu;
 
 function requireField(condition, key, description) {
   if (!condition) throw new Error(`${key}: ${description}`);
@@ -67,7 +67,9 @@ function normalizeRepo(raw, index, seen) {
     requireField(typeof value === 'string' && !value.includes('\0'), `${key}.env.${name}`, 'expected a string without NUL');
   }
   const install = repo.install === undefined ? {} : { install: list(repo.install, `${key}.install`) };
-  return { slug, checkout, integrationBranch, ...install, gates, env };
+  const prismaEngineDownloads = repo.prismaEngineDownloads === undefined ? false : repo.prismaEngineDownloads;
+  requireField(typeof prismaEngineDownloads === 'boolean', `${key}.prismaEngineDownloads`, 'expected a boolean');
+  return { slug, checkout, integrationBranch, ...install, gates, env, prismaEngineDownloads };
 }
 
 function normalizeEngine(raw) {

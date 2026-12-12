@@ -259,3 +259,56 @@ test('the normal repository runner reports a waiting candidate without starting 
   assert.deepEqual(result.skipped,[{key,reason:'pending-candidate'}]);
   assert.equal(await ledger.dailySpend(),0);
 });
+
+test('two consecutive reserved infrastructure failures hold only their exact repository and version', async t => {
+  const { ledger, stateDir } = await fixture(t);
+  const nextVersion = 'npm:lib@1.2.4';
+  async function attempt(slug, keys, result, reserve = true, runClass = 'routine') {
+    const run = await ledger.createRun({repository:slug,updates:keys,class:runClass});
+    if (reserve) await ledger.reserve(run.runId,5,50);
+    await ledger.updateRun(run.runId,result);
+    return run;
+  }
+  const infra = reason => ({state:'failed(gates)',reason,attemptChargeable:false});
+  await attempt(repository,[key],{state:'failed(gates)',reason:'invalid candidate',attemptChargeable:true});
+  await attempt(repository,[key,nextVersion],infra('gate timeout'));
+  await attempt(repository,[key],infra('daemon offline'),false);
+  await attempt(repository,[key],infra('base control failure'),false,'base-control');
+  await attempt('example/second',[key],infra('provider unavailable'));
+  const last = await attempt(repository,[key],infra('worker stopped'));
+  await ledger.updateRun(last.runId,{notes:'same receipt'});
+  await ledger.recover();
+  const updates = await createLedger(stateDir).readUpdates(repository);
+  assert.equal(updates[key].infrastructureHold,true);
+  assert.deepEqual(updates[key].infrastructureReasons,['gate timeout','worker stopped']);
+  assert.equal(updates[key].failedAttempts,1);
+  assert.deepEqual(updates[key].reasons,['invalid candidate']);
+  assert.equal(updates[key].needsOwner,false);
+  assert.notEqual(updates[nextVersion].infrastructureHold,true);
+  assert.notEqual((await ledger.readUpdates('example/second'))[key].infrastructureHold,true);
+  assert.equal(await ledger.retry(repository,key),true);
+  await ledger.recover();
+  const cleared = (await ledger.readUpdates(repository))[key];
+  assert.notEqual(cleared?.infrastructureHold,true);
+  assert.equal(cleared.failedAttempts,1);
+});
+
+test('a reserved successful run breaks an infrastructure streak; an interrupted reservation starts a new one', async t => {
+  const { ledger,create } = await fixture(t);
+  async function settle(state,reason) {
+    const run = await create();
+    await ledger.reserve(run.runId,1,6);
+    await ledger.updateRun(run.runId,{state,reason,attemptChargeable:false});
+  }
+  await settle('failed(incomplete)','worker timeout');
+  await settle('no-change','success');
+  await settle('interrupted','lost controller');
+  let update = (await ledger.readUpdates(repository))[key];
+  assert.deepEqual(update.infrastructureReasons,['lost controller']);
+  assert.notEqual(update.infrastructureHold,true);
+  await settle('blocked(engine-auth)','authentication failed');
+  update = (await ledger.readUpdates(repository))[key];
+  assert.equal(update.infrastructureHold,true);
+  assert.deepEqual(update.infrastructureReasons,['lost controller','authentication failed']);
+  assert.equal(update.failedAttempts,0);
+});

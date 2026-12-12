@@ -139,3 +139,15 @@ test('a waiting candidate blocks only its exact update even when explicitly sele
   assert.deepEqual(planned.skipped,[{key:'npm:x@1.2',reason:'pending-candidate'},{key:'npm:a@4',reason:'pending-candidate'}]);
   assert.deepEqual(planRun(inventory,state,config,{update:'npm:a@4'}).majors,[]);
 });
+
+test('infrastructure holds block scheduled and explicit retries without hiding a historical needs-owner block', () => {
+  const key = 'npm:a@4';
+  const state = {[key]:{infrastructureHold:true,infrastructureReasons:['first timeout','second timeout'],failedAttempts:0}};
+  for (const options of [{},{update:key}]) {
+    const result = planRun(inventory,state,config,options);
+    assert.deepEqual(result.skipped.find(row=> row.key===key),{key,reason:'infrastructure-hold'});
+    assert.ok(!result.majors.some(row=>row.key===key));
+  }
+  state[key].needsOwner = true;
+  assert.equal(planRun(inventory,state,config,{update:key}).skipped[0].reason,'needs-owner');
+});

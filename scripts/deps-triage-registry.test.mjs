@@ -15,7 +15,7 @@ function worker(argv) {
   return spawn(process.execPath, argv.slice(1), { env: {}, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-function raw(url, path, method = 'GET', headers = {}) {
+function raw(url, path, method = 'GET', headers = {}, body) {
   const { hostname, port } = new URL(url);
   return new Promise((resolve, reject) => {
     const req = request({ hostname, port, path, method, headers }, res => {
@@ -25,7 +25,7 @@ function raw(url, path, method = 'GET', headers = {}) {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -144,4 +144,58 @@ test('npm and pnpm install from loopback and produce portable lockfiles', option
     assert.ok(!lock.includes('127.0.0.1'), client + ' saved the transient registry in the lockfile');
     if (client === 'npm') assert.equal(JSON.parse(lock).packages['node_modules/' + name].resolved, published);
   }
+});
+
+test('only opt-in workers can read the pinned Prisma platform engine and its two checksums', options, async t => {
+  const prefix = '/all_commits/' + 'a1'.repeat(20) + '/linux-arm64-openssl-3.0.x/schema-engine';
+  const upstream = 'https://binaries.prisma.sh';
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({url,opts});
+    return new Response(opts.method === 'HEAD' ? null : 'fixture bytes');
+  };
+  const closed = await openRegistryBridge(worker, { port:0, fetchImpl });
+  t.after(closed);
+  assert.equal((await raw(closed.url, '/prisma' + prefix + '.gz')).status,400);
+  const enabled = await openRegistryBridge(worker, { port:0, fetchImpl, prismaEngineDownloads:true });
+  t.after(enabled);
+  for (const suffix of ['.gz','.gz.sha256','.sha256']) {
+    const path = prefix + suffix;
+    const result = await raw(enabled.url,'/prisma' + path);
+    assert.equal(result.status,200);
+    assert.equal(result.body,'fixture bytes');
+    assert.equal(calls.at(-1).url,upstream + path);
+  }
+  assert.equal((await raw(enabled.url,'/prisma' + prefix + '.gz','HEAD')).body,'');
+  assert.equal(calls.at(-1).opts.method,'HEAD');
+  for (const {opts} of calls) {
+    assert.equal(opts.redirect,'error');
+    assert.equal(opts.credentials,'omit');
+    assert.equal(opts.body,undefined);
+    assert.equal(new Headers(opts.headers).has('authorization'),false);
+    assert.equal(new Headers(opts.headers).has('cookie'),false);
+  }
+  const route = '/prisma' + prefix + '.gz';
+  for (const [path,method,headers,body] of [
+    [route + '?x=y'], [route + '#part'], [route + '.sig'], [route.replace('all_commits','latest')], [route + '/..'],
+    [route.replace('linux-arm64-openssl-3.0.x','darwin')], [route.replace('schema-engine','other')],
+    [route.replace('a1','A1')], [route.replace('a1','')], [route.replace('all_commits','%61ll_commits')],
+    ['/prisma/https://elsewhere.test' + prefix + '.gz'], [route,'POST'], [route,'GET',{'content-length':'1'},'x'],
+    [route,'GET',{authorization:'Bearer fixture'}], [route,'HEAD',{cookie:'fixture=1'}],
+  ]) assert.equal((await raw(enabled.url,path,method,headers,body)).status,400,path);
+  assert.equal(calls.length,4);
+});
+
+test('Prisma upstream redirects and oversized downloads fail closed', options, async t => {
+  const path = '/prisma/all_commits/' + 'a'.repeat(40) + '/linux-arm64-openssl-3.0.x/schema-engine';
+  let response = new Response(null,{status:302,headers:{location:'https://other.invalid/file'}});
+  const close = await openRegistryBridge(worker,{port:0,prismaEngineDownloads:true,fetchImpl:async () => response});
+  t.after(close);
+  assert.equal((await raw(close.url,path + '.gz')).status,502);
+  response = new Response('body',{headers:{'content-length':String(129 * 1024 ** 2)}});
+  assert.equal((await raw(close.url,path + '.gz')).status,502);
+  response = new Response('X'.repeat(1025),{headers:{'content-length':'1025'}});
+  assert.equal((await raw(close.url,path + '.gz.sha256')).status,502);
+  response = new Response('X'.repeat(1025));
+  await assert.rejects(raw(close.url,path + '.sha256'), /aborted|socket hang up|reset/i);
 });

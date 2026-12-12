@@ -51,14 +51,25 @@ function applyAttempts(index, run) {
   const repo = index.repositories[run.repository] ??= {};
   const outcomes = new Map((run.outcomes ?? []).map(item => [item.key, item]));
   const failed = countsAsUpdateFailure(run);
+  const reserved = run.class !== 'base-control' && run.reservation != null;
+  const infrastructureFailure = reserved && (run.state === 'interrupted' ||
+    run.attemptChargeable === false && (run.state.startsWith('failed(') || run.state === 'blocked(engine-auth)'));
   for (const update of run.updates) {
     const key = typeof update === 'string' ? update : update.key;
     const outcome = outcomes.get(key);
     const dropped = ['candidate-ready', 'no-change', 'dropped'].includes(run.state) && outcome?.outcome === 'dropped';
     const declined = run.state === 'declined' && outcome?.outcome === 'declined';
-    if (!failed && !dropped && !declined) continue;
+    if (reserved && !infrastructureFailure && !repo[key]?.infrastructureHold && repo[key]?.infrastructureReasons) {
+      delete repo[key].infrastructureReasons;
+    }
+    if (!failed && !dropped && !declined && !infrastructureFailure) continue;
     const entry = repo[key] ??= { failedAttempts: 0, reasons: [], needsOwner: false, declined: false };
-    if (declined) {
+    if (infrastructureFailure) {
+      if (!entry.infrastructureHold) {
+        entry.infrastructureReasons = [...(entry.infrastructureReasons ?? []),run.reason ?? run.state];
+        if (entry.infrastructureReasons.length >= 2) entry.infrastructureHold = true;
+      }
+    } else if (declined) {
       entry.declined = true;
       entry.citedPath = outcome.citedPath;
     } else {
@@ -216,7 +227,13 @@ export function createLedger(stateDir, { now = () => new Date() } = {}) {
     requireLock();
     const index = await readIndex();
     if (!Object.hasOwn(index.repositories[repo] ?? {}, key)) return false;
-    delete index.repositories[repo][key];
+    const entry = index.repositories[repo][key];
+    if (entry.infrastructureHold && !entry.needsOwner && !entry.declined && entry.failedAttempts > 0) {
+      delete entry.infrastructureHold;
+      delete entry.infrastructureReasons;
+    } else {
+      delete index.repositories[repo][key];
+    }
     await writePrivateAtomic(updatesPath, index);
     return true;
   }

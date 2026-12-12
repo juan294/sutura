@@ -1,4 +1,5 @@
 const origin = 'https://registry.npmjs.org';
+const prismaOrigin = 'https://binaries.prisma.sh';
 const activeLimit = 8;
 const queueLimit = 128;
 const maxFrame = 2048;
@@ -14,7 +15,9 @@ function registryWorker() {
   const waiting = new Map();
   let next = 0;
   const server = createServer({ headersTimeout: 15_000, requestTimeout: 90_000, maxHeaderSize: 8192 }, (req, res) => {
-    if (!['GET', 'HEAD'].includes(req.method) || req.url.length > 1024 || req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) !== 0) {
+    const prismaCredentials = req.url.startsWith('/prisma/') &&
+      ['authorization','proxy-authorization','cookie'].some(key => req.headers[key] !== undefined);
+    if (prismaCredentials || !['GET', 'HEAD'].includes(req.method) || req.url.length > 1024 || req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) !== 0) {
       res.writeHead(400).end();
       return;
     }
@@ -75,6 +78,23 @@ function target(path) {
   return { name, tarball, pathAtRegistry };
 }
 
+function downloadTarget(path, prismaEngineDownloads, maxMetadataBytes) {
+  // Prisma 7 for the bookworm ARM64 worker fetches an archive and both compressed and uncompressed checksums.
+  if (prismaEngineDownloads === true && typeof path === 'string') {
+    const match = /^\/prisma(\/all_commits\/[a-f0-9]{40}\/linux-arm64-openssl-3\.0\.x\/schema-engine(?:\.gz(?:\.sha256)?|\.sha256))$/u.exec(path);
+    if (match && match[0] === path) {
+      const checksum = path.endsWith('.sha256');
+      return {url:prismaOrigin + match[1],type:checksum ? 'text/plain' : 'application/octet-stream',
+        limit:checksum ? 1024 : maxTarballBytes,headers:{accept:'*/*','accept-encoding':'identity'}};
+    }
+  }
+  const pkg = target(path);
+  if (!pkg) return;
+  return {url:origin + pkg.pathAtRegistry,type:pkg.tarball ? 'application/octet-stream' : 'application/json',
+    metadata:pkg.tarball ? undefined : pkg.name,limit:pkg.tarball ? maxTarballBytes : maxMetadataBytes,
+    headers:{accept:pkg.tarball ? 'application/octet-stream' : 'application/vnd.npm.install-v1+json'}};
+}
+
 function localMetadata(bytes, pkg, localUrl, pnpm) {
   const data = JSON.parse(bytes.toString('utf8'));
   if (!data || data.name !== pkg || !data.versions || typeof data.versions !== 'object' || Array.isArray(data.versions)) throw Error('Invalid npm metadata');
@@ -92,7 +112,7 @@ function localMetadata(bytes, pkg, localUrl, pnpm) {
   return Buffer.from(JSON.stringify(data));
 }
 
-export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port = 4873, maxMetadataBytes = 16 * 1024 ** 2 } = {}) {
+export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port = 4873, maxMetadataBytes = 16 * 1024 ** 2, prismaEngineDownloads = false } = {}) {
   const source = '(' + registryWorker.toString() + ')()';
   const child = await spawnWorker(['node', '--input-type=commonjs', '-e', source, String(port)]);
   const active = new Map();
@@ -140,26 +160,24 @@ export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port 
       }
     };
     try {
-      const pkg = target(path);
-      if (!pkg || !['GET', 'HEAD'].includes(method)) {
+      const download = downloadTarget(path,prismaEngineDownloads,maxMetadataBytes);
+      if (!download || !['GET', 'HEAD'].includes(method)) {
         await send({ id, status: 400, end: true });
         return;
       }
-      const type = pkg.tarball ? 'application/octet-stream' : 'application/json';
-      const response = await fetchImpl(origin + pkg.pathAtRegistry, {
-        method, credentials: 'omit', redirect: 'error', signal: controller.signal,
-        headers: { accept: pkg.tarball ? 'application/octet-stream' : 'application/vnd.npm.install-v1+json' }
+      const {url, type, limit, headers, metadata} = download;
+      const response = await fetchImpl(url, {
+        method, credentials: 'omit', redirect: 'error', signal: controller.signal, headers
       });
       if (!response.ok || method === 'HEAD') {
         const status = response.ok ? 200 : [404, 429].includes(response.status) ? response.status : 502;
         await send({ id, status, type, end: true });
         return;
       }
-      const limit = pkg.tarball ? maxTarballBytes : maxMetadataBytes;
       if (!response.body || Number(response.headers.get('content-length')) > limit) throw Error('Invalid registry response size');
       let size = 0;
       const chunks = [];
-      if (pkg.tarball) {
+      if (!metadata) {
         await send({ id, status: 200, type });
         headerSent = true;
       }
@@ -170,11 +188,11 @@ export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port 
         if (totalBytes > maxTotalBytes) { void close(Error('Registry byte budget exceeded')); return; }
         if (size > limit) throw Error('Registry response too large');
         const bytes = Buffer.from(part.buffer, part.byteOffset, part.byteLength);
-        if (pkg.tarball) await sendChunk(bytes);
+        if (!metadata) await sendChunk(bytes);
         else chunks.push(bytes);
       }
-      if (!pkg.tarball) {
-        const bytes = localMetadata(Buffer.concat(chunks, size), pkg.name, localUrl, frame.pnpm === true);
+      if (metadata) {
+        const bytes = localMetadata(Buffer.concat(chunks, size), metadata, localUrl, frame.pnpm === true);
         await send({ id, status: 200, type });
         headerSent = true;
         await sendChunk(bytes);
