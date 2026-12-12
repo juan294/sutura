@@ -199,3 +199,20 @@ test('Prisma upstream redirects and oversized downloads fail closed', options, a
   response = new Response('X'.repeat(1025));
   await assert.rejects(raw(close.url,path + '.sha256'), /aborted|socket hang up|reset/i);
 });
+
+test('pnpm receives publish dates when it requests full package metadata', options, async t => {
+  const full = {time:{'1.0.0':'2026-04-04T00:00:00Z'}};
+  const calls = [];
+  const close = await openRegistryBridge(worker, {port:0,fetchImpl:async (_url,opts)=>{
+    const accept = new Headers(opts.headers).get('accept');
+    calls.push(accept);
+    return Response.json({name:'fixture',versions:{'1.0.0':{dist:{tarball:'https://registry.npmjs.org/fixture/-/fixture-1.0.0.tgz'}}},
+      ...(accept === 'application/json' ? full : {})});
+  }});
+  t.after(close);
+  const headers = {'user-agent':'pnpm/11.28.6','accept':'application/json; q=1.0, */*'};
+  const result = await raw(close.url,'/fixture','GET',headers);
+  assert.deepEqual(JSON.parse(result.body).time,full.time);
+  await raw(close.url,'/fixture','GET',{...headers,accept:'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*'});
+  assert.deepEqual(calls,['application/json','application/vnd.npm.install-v1+json']);
+});

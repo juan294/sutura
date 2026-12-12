@@ -18,7 +18,7 @@ const cwd = '/work/repo';
 export function gateProfile(repo) {
   const profile = {integrationBranch:repo.integrationBranch,image:workerImage,install:repo.install ?? null,
     ...(repo.prismaEngineDownloads ? {prismaEngineDownloads:true} : {}),
-    ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v2'} : {}),
+    ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v3'} : {}),
     env:Object.entries(repo.env ?? {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0),
     gates:repo.gates.map(({name,command,timeoutMinutes}) => ({name,command,timeoutMinutes}))};
   return createHash('sha256').update(JSON.stringify(profile)).digest('hex');

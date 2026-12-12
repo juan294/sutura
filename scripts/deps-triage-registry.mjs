@@ -30,7 +30,8 @@ function registryWorker() {
     res.on('close', () => {
       if (waiting.delete(id)) send({ cancel: id });
     });
-    send({ id, method: req.method, path: req.url, pnpm: /^pnpm\//i.test(req.headers['user-agent'] || '') });
+    const fullMetadata = /^application\/json(?:[;,]|$)/iu.test(req.headers.accept ?? '');
+    send({ id, method: req.method, path: req.url, fullMetadata, pnpm: /^pnpm\//i.test(req.headers['user-agent'] || '') });
   });
   server.maxConnections = 160;
   server.on('clientError', (_error, socket) => socket.destroy());
@@ -78,7 +79,7 @@ function target(path) {
   return { name, tarball, pathAtRegistry };
 }
 
-function downloadTarget(path, prismaEngineDownloads, maxMetadataBytes) {
+function downloadTarget(path, prismaEngineDownloads, maxMetadataBytes, fullMetadata) {
   // Prisma 7 for the bookworm ARM64 worker fetches an archive and both compressed and uncompressed checksums.
   if (prismaEngineDownloads === true && typeof path === 'string') {
     const match = /^\/prisma(\/all_commits\/[a-f0-9]{40}\/linux-arm64-openssl-3\.0\.x\/schema-engine(?:\.gz(?:\.sha256)?|\.sha256))$/u.exec(path);
@@ -90,9 +91,11 @@ function downloadTarget(path, prismaEngineDownloads, maxMetadataBytes) {
   }
   const pkg = target(path);
   if (!pkg) return;
-  return {url:origin + pkg.pathAtRegistry,type:pkg.tarball ? 'application/octet-stream' : 'application/json',
+  const type = pkg.tarball ? 'application/octet-stream' : 'application/json';
+  const accept = pkg.tarball || fullMetadata ? type : 'application/vnd.npm.install-v1+json';
+  return {url:origin + pkg.pathAtRegistry,type,
     metadata:pkg.tarball ? undefined : pkg.name,limit:pkg.tarball ? maxTarballBytes : maxMetadataBytes,
-    headers:{accept:pkg.tarball ? 'application/octet-stream' : 'application/vnd.npm.install-v1+json'}};
+    headers:{accept}};
 }
 
 function localMetadata(bytes, pkg, localUrl, pnpm) {
@@ -160,7 +163,7 @@ export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port 
       }
     };
     try {
-      const download = downloadTarget(path,prismaEngineDownloads,maxMetadataBytes);
+      const download = downloadTarget(path,prismaEngineDownloads,maxMetadataBytes,frame.pnpm === true && frame.fullMetadata === true);
       if (!download || !['GET', 'HEAD'].includes(method)) {
         await send({ id, status: 400, end: true });
         return;
