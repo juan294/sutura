@@ -115,12 +115,12 @@ test('base control tests the fetched base, records every gate, and leaves no can
   const {createLedger} = await import('./deps-triage-ledger.mjs');
   const f = await fixture(t);
   const gates = [{name:'terminal',command:['npm','test'],timeoutMinutes:60}];
-  const repo = {...f.options.repo,status:'ready',gates};
+  const repo = {...f.options.repo,status:'ready',gates,workerImage:'sha256:' + 'd'.repeat(64)};
   const ledger = createLedger(join(f.root,'state'));
   const unlock = await ledger.lock();
   const [head,branch,status] = f.primaryState();
   const result = await runBaseControl({repo,ledger,worktreeRoot:f.options.worktreeRoot},{
-    preflight:async()=>{},runGates:async options=>{
+    preflight:async image => assert.equal(image,repo.workerImage),runGates:async options=>{
       assert.equal(options.baseSha,f.baseSha);
       assert.equal(git(f.checkout,'bundle','list-heads',options.seedBundle),f.baseSha+' refs/heads/'+options.branch);
       assert.deepEqual(options.gates,gates);

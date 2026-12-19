@@ -1,6 +1,6 @@
 import {join} from 'node:path';
 import {writeReport} from './deps-triage-report.mjs';
-import {gateProfile,runWorkerGates,workerImage} from './deps-triage-run.mjs';
+import {gateProfile,runWorkerGates,workerImageFor} from './deps-triage-run.mjs';
 import {preflightWorker} from './deps-triage-worker.mjs';
 import {createRunWorktree,fetchBase,finishRunWorktree,writeSeedBundle} from './deps-triage-worktree.mjs';
 
@@ -15,7 +15,7 @@ export async function runBaseControl({repo,ledger,worktreeRoot},{preflight = pre
   const resources = [];
   let creation, cleanup, gates = [], state, reason;
   try {
-    await preflight(workerImage);
+    await preflight(workerImageFor(repo));
     const baseSha = await fetchBase(repo);
     const intended = {path:join(worktreeRoot,runId),branch,baseSha,checkout:repo.checkout};
     await ledger.updateRun(runId,{baseSha,branch,intended});

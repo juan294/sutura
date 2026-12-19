@@ -6,6 +6,10 @@ const maxFrame = 2048;
 const maxRequests = 24_000;
 const maxTotalBytes = 2 * 1024 ** 3;
 const maxTarballBytes = 128 * 1024 ** 2;
+// Full documents for these packages exceed 16 MiB and include publish dates pnpm requires.
+const largeMetadataPackages = new Set([
+  'playwright', 'playwright-core', '@typescript-eslint/typescript-estree', '@typescript-eslint/eslint-plugin'
+]);
 
 // Only this function's source goes into the worker. Its stdin and stdout are the private transport.
 function registryWorker() {
@@ -91,10 +95,12 @@ function downloadTarget(path, prismaEngineDownloads, maxMetadataBytes, fullMetad
   }
   const pkg = target(path);
   if (!pkg) return;
+  const largeMetadata = fullMetadata && largeMetadataPackages.has(pkg.name);
+  const metadataLimit = maxMetadataBytes ?? (largeMetadata ? 32 : 16) * 1024 ** 2;
   const type = pkg.tarball ? 'application/octet-stream' : 'application/json';
   const accept = pkg.tarball || fullMetadata ? type : 'application/vnd.npm.install-v1+json';
   return {url:origin + pkg.pathAtRegistry,type,
-    metadata:pkg.tarball ? undefined : pkg.name,limit:pkg.tarball ? maxTarballBytes : maxMetadataBytes,
+    metadata:pkg.tarball ? undefined : pkg.name,limit:pkg.tarball ? maxTarballBytes : metadataLimit,
     headers:{accept}};
 }
 
@@ -115,7 +121,7 @@ function localMetadata(bytes, pkg, localUrl, pnpm) {
   return Buffer.from(JSON.stringify(data));
 }
 
-export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port = 4873, maxMetadataBytes = 16 * 1024 ** 2, prismaEngineDownloads = false } = {}) {
+export async function openRegistryBridge(spawnWorker, { fetchImpl = fetch, port = 4873, maxMetadataBytes, prismaEngineDownloads = false } = {}) {
   const source = '(' + registryWorker.toString() + ')()';
   const child = await spawnWorker(['node', '--input-type=commonjs', '-e', source, String(port)]);
   const active = new Map();

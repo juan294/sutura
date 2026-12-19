@@ -69,7 +69,12 @@ function normalizeRepo(raw, index, seen) {
   const install = repo.install === undefined ? {} : { install: list(repo.install, `${key}.install`) };
   const prismaEngineDownloads = repo.prismaEngineDownloads === undefined ? false : repo.prismaEngineDownloads;
   requireField(typeof prismaEngineDownloads === 'boolean', `${key}.prismaEngineDownloads`, 'expected a boolean');
-  return { slug, checkout, integrationBranch, ...install, gates, env, prismaEngineDownloads };
+  const {workerImage} = repo;
+  if (workerImage !== undefined) {
+    requireField(typeof workerImage === 'string' && workerImage.length === 71 && /^sha256:[a-f0-9]{64}$/u.test(workerImage),
+      `${key}.workerImage`, 'expected a full local Docker image ID');
+  }
+  return { slug, checkout, integrationBranch, ...install, gates, env, prismaEngineDownloads, workerImage };
 }
 
 function normalizeEngine(raw) {

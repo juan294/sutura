@@ -15,8 +15,12 @@ export const workerImage = 'node@sha256:2eff7bfe375e165896a9398f15ec98647a188290
 const exec = promisify(execFile);
 const cwd = '/work/repo';
 
+export function workerImageFor(repo) {
+  return repo.workerImage ?? workerImage;
+}
+
 export function gateProfile(repo) {
-  const profile = {integrationBranch:repo.integrationBranch,image:workerImage,install:repo.install ?? null,
+  const profile = {integrationBranch:repo.integrationBranch,image:workerImageFor(repo),install:repo.install ?? null,
     ...(repo.prismaEngineDownloads ? {prismaEngineDownloads:true} : {}),
     ...(repo.install?.[0] === 'pnpm' ? {pnpmBootstrap:'manifest-version-v3'} : {}),
     env:Object.entries(repo.env ?? {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0),
@@ -114,7 +118,7 @@ async function withGateWorker(options,deps,resources,callback) {
 }
 
 export function runWorkerGates({repo,runId,runDir,branch,baseSha,seedBundle,gates = repo.gates,dependencies = {},resources = []}) {
-  const options = {repo,runId,runDir,branch,baseSha,seedBundle,image:workerImage};
+  const options = {repo,runId,runDir,branch,baseSha,seedBundle,image:workerImageFor(repo)};
   return withGateWorker(options,{startWorker,openRegistryBridge,...dependencies},resources,async execute => {
     const results = await runGates(gates,execute,cwd,runDir);
     if (results.length && results.every(row => row.status === 'passed')) {
@@ -159,7 +163,7 @@ async function runBatch({repo,config,ledger,inventory,passId,pilotId,remainingBu
   const seedBundle = join(dir,'seed.bundle');
   const candidateBundle = join(dir,'candidate.bundle');
   try {
-    await deps.preflightWorker(workerImage);
+    await deps.preflightWorker(workerImageFor(repo));
     primary = await primaryState(repo.checkout);
     before = await deps.snapshotRemote(repo.checkout);
     await writePrivateAtomic(join(dir,'remote-before.json'),before);
@@ -168,7 +172,7 @@ async function runBatch({repo,config,ledger,inventory,passId,pilotId,remainingBu
     creation = await createRunWorktree({repo,worktreeRoot:config.worktreeRoot,runId:run.runId,branch,baseSha});
     await ledger.updateRun(run.runId,{state:'worktree-created',creation,baseSha,branch,worktree:creation.path});
     await writeSeedBundle(creation,seedBundle);
-    const shared = {repo,runId:run.runId,runDir:dir,branch,image:workerImage};
+    const shared = {repo,runId:run.runId,runDir:dir,branch,image:workerImageFor(repo)};
     verdict = await withWorker({...shared,role:'engine',seedBundle,baseSha},deps,resources,async worker => {
       const cap = runClass === 'major' ? config.budgets.majorUsd : config.budgets.routineUsd;
       try {

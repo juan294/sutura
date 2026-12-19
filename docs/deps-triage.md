@@ -12,6 +12,8 @@ For a repository with a `pnpm` install command, declare an exact version in the 
 
 Set `prismaEngineDownloads` to `true` only for an approved repository that needs Prisma's schema engine. The container uses a loopback mirror. The controller accepts reads for the Linux ARM64 OpenSSL 3 schema-engine archive and its checksums under the matching 40-character commit path on `binaries.prisma.sh`. The bridge rejects redirects. The default configuration permits only the npm registry.
 
+For repositories that need offline build assets, set `workerImage` in the private repository configuration to the full `sha256:` ID of a trusted local image. Keep the image, its build recipe and the asset checksums available for repeat runs. The tool uses that image for the base control, engine and independent verification. A change of image requires fresh candidate qualification. The default is the pinned Node image.
+
 ## Run and inspect
 
 Prefix each command below with `pnpm run deps:triage --`.

@@ -216,3 +216,23 @@ test('pnpm receives publish dates when it requests full package metadata', optio
   await raw(close.url,'/fixture','GET',{...headers,accept:'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*'});
   assert.deepEqual(calls,['application/json','application/vnd.npm.install-v1+json']);
 });
+
+test('full pnpm metadata for packages with large release histories has a bounded allowance', options, async t => {
+  const mib = 1024 ** 2;
+  let bytes = 17 * mib;
+  const close = await openRegistryBridge(worker, {port:0, fetchImpl:async url => {
+    const name = decodeURIComponent(new URL(url).pathname.slice(1));
+    const json = JSON.stringify({name, versions:{}});
+    return new Response(json.padEnd(bytes), {headers:{'content-length':String(bytes)}});
+  }});
+  t.after(close);
+  const headers = {'user-agent':'pnpm/11', accept:'application/json'};
+  for (const name of ['playwright','playwright-core','@typescript-eslint/typescript-estree','@typescript-eslint/eslint-plugin']) {
+    assert.equal((await raw(close.url,'/' + name.replace('/', '%2F'),'GET',headers)).status,200,name);
+  }
+  assert.equal((await raw(close.url,'/another','GET',headers)).status,502);
+  assert.equal((await raw(close.url,'/playwright','GET',{accept:'application/json'})).status,502);
+  assert.equal((await raw(close.url,'/playwright','GET',{'user-agent':'pnpm/11'})).status,502);
+  bytes = 32 * mib + 1;
+  assert.equal((await raw(close.url,'/playwright-core','GET',headers)).status,502);
+});

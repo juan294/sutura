@@ -132,3 +132,13 @@ The full PTY check stays in the gate list. The pilot, scheduler and hosted pause
 The first controls consumed zero engine budget and produced no candidate. The public repository passed seven gates and reached the full terminal suite’s 60-minute cutoff. Its private configuration now uses the repository’s two CI selections. The governor selection has 20 minutes and the remaining files have 75 minutes on the two-CPU worker. Both run sequentially.
 
 The owner authorized an opt-in mirror for the ARM64 Prisma schema engine and its checksums and a new round of sequential base controls. Each pnpm install worker provisions the version pinned in the checkout. Two consecutive reserved infrastructure failures now hold a version-specific update for owner review under REV-01. The hold is distinct from the dependency retry limit. No engine run, pilot start, schedule installation or push is part of these controls.
+
+## Offline worker setup on 19 December 2026
+
+This increment of `docs/plans/2026-12-11-deps-triage.md` started at `0baebd9`. A repository can select a prepared local Docker image by full ID. The image is part of the gate profile and applies to preflight, engine execution and verification (scripts/deps-triage-run.mjs:18). Image recipes, source checksums, configuration and run IDs are in the private control evidence for 19 December. The default Node image is still available for repositories that use standard tools.
+
+### Deviations
+
+The existing bridge's 16 MiB response limit rejected legitimate full npm metadata required by pnpm's release-age policy. Four observed responses exceeded that limit. The bridge now allows 32 MiB for full pnpm metadata reads of those four package names (scripts/deps-triage-registry.mjs:98). The per-run byte budget and the limits for abbreviated responses and tarballs still apply.
+
+Across five sequential zero-engine controls, one repository passed all three gates after a correction to asset-directory permissions. The other installed its pinned dependencies, ran its unit tests and bundled its binary for deployment. Its browser suite started eight concurrent workers in the two-CPU container. A repeat with CPU affinity set still reported thread allocation failures. Each control removed its container, worktree and branch. No candidate or pilot was started during these controls.

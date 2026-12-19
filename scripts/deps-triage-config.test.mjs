@@ -132,3 +132,16 @@ test('Prisma engine downloads require a per-repository boolean and checksum veri
     await assert.rejects(read,/reserved environment variable/);
   }
 });
+
+test('only full local image IDs select a prepared worker', async t => {
+  const {config, read} = await fixture(t);
+  const repo = config.repositories[0];
+  const image = 'sha256:' + 'b'.repeat(64);
+  assert.equal((await read()).repositories[0].workerImage, undefined);
+  repo.workerImage = image;
+  assert.equal((await read()).repositories[0].workerImage, image);
+  for (const invalid of ['node:latest', 'sha256:abc', null, image + '\n']) {
+    repo.workerImage = invalid;
+    await assert.rejects(read, /repositories\[0\]\.workerImage/u);
+  }
+});

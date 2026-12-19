@@ -482,3 +482,25 @@ test('pnpm workers bootstrap the exact manifest version before repository instal
     assert.deepEqual(commands.slice(1),[['pnpm','--version'],f.repo.install]);
   }
 });
+
+test('prepared images bind the profile, preflight, engine and both verification workers', bounded, async t => {
+  const {gateProfile, runWorkerGates} = await import('./deps-triage-run.mjs');
+  const f = await setup(t);
+  const originalProfile = gateProfile(f.repo);
+  const image = 'sha256:' + 'b'.repeat(64);
+  f.repo.workerImage = image;
+  const images = [];
+  f.dependencies.preflightWorker = async id => { images.push(['preflight', id]); };
+  const start = f.dependencies.startWorker;
+  f.dependencies.startWorker = async options => {
+    images.push([options.role, options.image]);
+    return start(options);
+  };
+  const run = await f.run();
+  assert.equal(run.state, 'candidate-ready', run.reason);
+  const runDir = f.ledger.runDir(run.runId);
+  await runWorkerGates({repo:f.repo, runId:run.runId, runDir, branch:run.branch, baseSha:run.baseSha,
+    seedBundle:join(runDir,'seed.bundle'), gates:f.repo.gates, dependencies:f.dependencies});
+  assert.deepEqual(images, ['preflight','engine','verify','verify-1','verify-1'].map(role => [role, image]));
+  assert.notEqual(run.qualification.profile, originalProfile);
+});
