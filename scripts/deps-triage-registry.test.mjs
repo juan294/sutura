@@ -228,7 +228,7 @@ test('full pnpm metadata for packages with large release histories has a bounded
   t.after(close);
   const headers = {'user-agent':'pnpm/11', accept:'application/json'};
   for (const name of ['playwright','playwright-core','@typescript-eslint/typescript-estree','@typescript-eslint/eslint-plugin']) {
-    assert.equal((await raw(close.url,'/' + name.replace('/', '%2F'),'GET',headers)).status,200,name);
+    assert.equal((await raw(close.url,'/' + name.replaceAll('/', '%2F'),'GET',headers)).status,200,name);
   }
   assert.equal((await raw(close.url,'/another','GET',headers)).status,502);
   assert.equal((await raw(close.url,'/playwright','GET',{accept:'application/json'})).status,502);

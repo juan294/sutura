@@ -79,7 +79,7 @@ function target(path) {
     if (!tarball.startsWith(prefix) || !/^\d[\w.+-]*\.tgz$/.test(tarball.slice(prefix.length))) return;
   }
   // npm's metadata uses the encoded scoped separator; tarballs use literal path segments.
-  const pathAtRegistry = tarball ? '/' + name + '/-/' + tarball : '/' + name.replace('/', '%2f');
+  const pathAtRegistry = tarball ? '/' + name + '/-/' + tarball : '/' + name.replaceAll('/', '%2f');
   return { name, tarball, pathAtRegistry };
 }
 
