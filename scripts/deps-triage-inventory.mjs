@@ -34,19 +34,62 @@ function unknown() {
   return { name: null, version: null, class: 'unclassified', dependencyType: null, updateType: null, group: null };
 }
 
-function fromTitle(title) {
+const bumpTypes = ['version-update:semver-major', 'version-update:semver-minor', 'version-update:semver-patch'];
+// Up to three numeric components, kept as written. Versions agree on the components both sides wrote: 5 and 5.0.1 agree.
+const versionParts = value => /^v?(\d+(?:\.\d+){0,2})$/.exec(value)?.[1].split('.').map(BigInt);
+const agrees = (a, b) => a.slice(0, b.length).every((part, i) => part === b[i]);
+const append = (map, key, value) => { if (!map.has(key)) map.set(key, []); map.get(key).push(value); };
+
+// The first component that increased names the bump. A decrease or an unreadable version has no type.
+function bumpType(from, to) {
+  const before = versionParts(from);
+  const after = versionParts(to);
+  if (!before || !after) return null;
+  const changed = bumpTypes.findIndex((_, i) => (before[i] ?? 0n) !== (after[i] ?? 0n));
+  return changed >= 0 && (after[changed] ?? 0n) > (before[changed] ?? 0n) ? bumpTypes[changed] : null;
+}
+
+function titleBump(title) {
   const match = /^(?:[\w-]+(?:\([\w/-]+\))?!?:\s*)?bump ([\w@./+-]+) from (\S+) to (\S+)(?: (?:in|across) .+)?$/i.exec(title);
-  if (!match) return unknown();
-  const [, name, from, version] = match;
-  const parseVersion = value => /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(value)?.slice(1).map(part => BigInt(part ?? 0));
-  const before = parseVersion(from);
-  const after = parseVersion(version);
-  const result = { ...unknown(), name, version };
-  if (before && after) {
-    const changed = before.findIndex((part, i) => part !== after[i]);
-    if (changed >= 0 && after[changed] > before[changed]) result.class = changed === 0 ? 'major' : 'routine';
-  }
-  return result;
+  return match ? { name: match[1], from: match[2], version: match[3] } : null;
+}
+
+function fromTitle(title) {
+  const bump = titleBump(title);
+  if (!bump) return unknown();
+  return { ...unknown(), name: bump.name, version: bump.version, class: updateClasses.get(bumpType(bump.from, bump.version)) ?? 'unclassified' };
+}
+
+// Dependabot rewrites the title and body when it refreshes a pull request. Its metadata can keep the first version.
+function statedBumps(message, title) {
+  const stated = new Map();
+  const add = (name, from, version) => append(stated, name, { from, version, parts: versionParts(version) });
+  // The name and link classes exclude every line break, so a failed match cannot rescan later lines.
+  for (const [, name, from, version] of message.matchAll(/^Updates `([^`\s]+)` from (\S+) to (\S+)[ \t]*\r?$/gm)) add(name, from, version);
+  for (const [, name, from, version] of message.matchAll(/^Bumps \[([^\]\s]+)\]\([^)\s]*\) from (\S+) to (\S+?)\.?[ \t]*\r?$/gm)) add(name, from, version);
+  const bump = titleBump(title);
+  if (bump) add(bump.name, bump.from, bump.version);
+  return stated;
+}
+
+// Settles one metadata entry against the statements for the same dependency. Only numeric versions can show
+// which side is current. An update that the evidence cannot settle stays unclassified.
+function reconcile(update, bumps = [], recordedVersions = []) {
+  const recorded = versionParts(update.version);
+  if (!recorded || !bumps.length || bumps.some(bump => !bump.parts)) return update;
+  const types = list => list.map(bump => bumpType(bump.from, bump.version));
+  const unsettled = { ...update, class: 'unclassified' };
+  const confirming = bumps.filter(bump => agrees(bump.parts, recorded));
+  if (confirming.length) return update.class === 'routine' && types(confirming).includes(bumpTypes[0]) ? unsettled : update;
+  const fresh = bumps.filter(bump => !recordedVersions.some(parts => agrees(bump.parts, parts)));
+  if (!fresh.length) return update;
+  const [target] = fresh;
+  if (target.parts.length < recorded.length || fresh.some(bump => bump.version !== target.version)) return unsettled;
+  const stated = types(fresh);
+  const updateType = stated.includes(null) ? null : bumpTypes.find(type => stated.includes(type));
+  const derived = updateClasses.get(updateType) ?? 'unclassified';
+  if (update.class === 'major' && derived !== 'major') return unsettled;
+  return { ...update, version: target.version.replace(/^v/, ''), class: derived, updateType, metadataVersion: update.version };
 }
 
 export function parseUpdatedDependencies(message, title = '') {
@@ -60,16 +103,22 @@ export function parseUpdatedDependencies(message, title = '') {
     return [unknown()];
   }
   if (!Array.isArray(entries) || !entries.length) return [unknown()];
+  const stated = statedBumps(message, entries.length === 1 ? title : '');
+  const recorded = new Map();
+  for (const entry of entries) {
+    const parts = versionParts(entry?.['dependency-version']);
+    if (parts) append(recorded, entry['dependency-name'], parts);
+  }
   return entries.map(entry => {
     const name = entry?.['dependency-name'];
     const version = entry?.['dependency-version'];
     if (typeof name !== 'string' || !name.trim() || typeof version !== 'string' || !version.trim()) return unknown();
     const updateType = entry['update-type'] ?? null;
     const matchesTitle = entries.length === 1 && !updateType && name === fallback.name && version === fallback.version;
-    return {
+    return reconcile({
       name, version, class: updateClasses.get(updateType) ?? (matchesTitle ? fallback.class : 'unclassified'),
       dependencyType: entry['dependency-type'] ?? null, updateType, group: entry['dependency-group'] ?? null
-    };
+    }, stated.get(name), recorded.get(name));
   });
 }
 

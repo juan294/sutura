@@ -31,6 +31,8 @@ Prefix each command below with `pnpm run deps:triage --`.
 | `finish RUN_ID` | Verify ownership and cleanliness, then remove the owned worktree and branch when the recorded tip permits removal. |
 | `resume --reason TEXT` | Clear the safety halt after investigation. Record the explanation in local history. |
 
+Dependabot can refresh a pull request to a newer version and leave the first version in its commit metadata. When no statement in the commit text confirms the metadata version and the text states one different numeric target, the inventory uses the stated version and derives the class from the stated change. A pull request title counts as a statement only when the metadata lists a single update. The inventory records the metadata value as `metadataVersion`. The update stays unclassified when the statements name different targets, when the stated change would lower a major update, or when the text states a major change for an update the metadata calls routine. Owner marks stay with the version key that received them, so a refreshed pull request starts without the marks of its earlier version.
+
 Each run has `run.json`, `report.md` and available gate logs under `.sutura/deps-triage/runs/RUN_ID/`. The report lists each update, actual API-equivalent usage and changes outside manifests. For a `candidate-ready` run, inspect its exact commit and compare it with the recorded base using `git diff BASE_SHA CANDIDATE_SHA` in the consumer repository. Major candidates require human review. Two accepted candidates that change the same lockfile require a lockfile refresh during the second integration. Withheld work can be inspected from the private Git bundle. Its retained branch can still point at the base.
 
 ## Run states and recovery

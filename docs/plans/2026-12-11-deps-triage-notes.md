@@ -142,3 +142,19 @@ This increment of `docs/plans/2026-12-11-deps-triage.md` started at `0baebd9`. A
 The existing bridge's 16 MiB response limit rejected legitimate full npm metadata required by pnpm's release-age policy. Four observed responses exceeded that limit. The bridge now allows 32 MiB for full pnpm metadata reads of those four package names (scripts/deps-triage-registry.mjs:98). The per-run byte budget and the limits for abbreviated responses and tarballs still apply.
 
 Across five sequential zero-engine controls, one repository passed all three gates after a correction to asset-directory permissions. The other installed its pinned dependencies, ran its unit tests and bundled its binary for deployment. Its browser suite started eight concurrent workers in the two-CPU container. A repeat with CPU affinity set still reported thread allocation failures. Each control removed its container, worktree and branch. No candidate or pilot was started during these controls.
+
+## Inventory version repair on 20 December 2026
+
+This increment of `docs/plans/2026-12-11-deps-triage.md` started at `a9948c7` on the local branch `fix/triage-stale-dependabot-version`. Dependabot keeps the first proposed version in its `updated-dependencies` metadata after it refreshes a pull request. On 20 December the account had 51 open Dependabot pull requests with 163 metadata entries. In 15 entries the metadata version differed from the version in the commit text. The pull request diff matched the commit text in all 15 and the metadata in none. Three of the 15 were in the public pilot repository.
+
+When no statement confirms the metadata version, the inventory uses the single stated numeric target and derives the update class from the stated change (scripts/deps-triage-inventory.mjs:77). Earlier metadata that recorded a minor update is classified as a major update when the stated change crosses a major version. A title counts as a statement only for a single metadata entry. The public fixture is an extract of the head commit text of gh-glance pull request 194. A target or metadata version in another format keeps the metadata value. The update stays unclassified when the statements name different targets, when the stated change cannot be read, when it would lower a major update, or when the text states a major change for an update the metadata calls routine.
+
+Earlier owner marks stay with the earlier version keys. A refreshed pull request receives a new key, consistent with the rule that a new version is considered separately. A decline or owner hold recorded under an earlier key no longer applies to the refreshed pull request. The change is held on its branch for owner acceptance. No engine run used it.
+
+| Independent review finding | Disposition |
+| --- | --- |
+| A title or a lower statement could turn a correct major update into a routine one | Repaired. A title applies to a single metadata entry. A stated change never lowers a major update. Regression tests cover both shapes. |
+| A stated major change was ignored when a statement confirmed the metadata version | Repaired for statements about the confirmed version. A second target that the metadata does not list keeps the earlier behavior: the listed update keeps its class and the unlisted target has no key. |
+| The single-update pattern rescanned the message after a carriage return or Unicode line separator | Repaired. The name and link patterns exclude every line break and statements append to one list. A 360 KB hostile message parses in milliseconds. The existing metadata block pattern is unchanged. |
+| A shorter stated version such as 5 replaced a more exact metadata version such as 5.0.1 | Repaired. Versions agree on the components both sides wrote. A shorter contradicting target leaves the update unclassified. |
+| An unsettled update keeps the metadata version and update type beside the unclassified class | Accepted. No other module reads the update type. |
