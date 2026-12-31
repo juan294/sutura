@@ -190,7 +190,7 @@ describe('verifyServedModels', () => {
   it('names each role whose default model the captured list no longer holds', async () => {
     const without = { data: MODEL_LIST.body.data.filter(({ id }) => id !== DEFAULT_MODELS.ultra) };
     await expect(verifyServedModels({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(http(200, JSON.stringify(without))) }))
-      .rejects.toThrow(new RegExp(`ultra: ${DEFAULT_MODELS.ultra.replace(/\./gu, '\\.')}`, 'u'));
+      .rejects.toThrow(`ultra: ${DEFAULT_MODELS.ultra}`);
     const withoutSecond = { data: MODEL_LIST.body.data.filter(({ id }) => id !== SECOND_APPROVER_MODEL) };
     await expect(verifyServedModels({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(http(200, JSON.stringify(withoutSecond))) }))
       .rejects.toThrow(`second approver: ${SECOND_APPROVER_MODEL}`);

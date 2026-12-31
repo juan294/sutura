@@ -282,7 +282,7 @@ describe('recoverable dispatch', () => {
     const github = fakeGitHub([]);
     const handler = handlerWith(github);
     for (const invalid of [
-      body.padEnd(257), body.replace('{', '{"caseId":"javascript-repair",'),
+      body.padEnd(257), '{"caseId":"javascript-repair",' + body.slice(1),
       JSON.stringify({ ...request, endpoint: 'x' }), JSON.stringify({ requestId: request.requestId }),
       JSON.stringify({ ...request, caseId: 'custom' }),
       ...[null, 1, {}, request.requestId + 'x', request.requestId.toUpperCase()].map(requestId => JSON.stringify({ ...request, requestId })),

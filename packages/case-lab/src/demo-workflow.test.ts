@@ -97,7 +97,7 @@ describe('demo case-lab.yml contract', () => {
     expect(late.summary).toContain('deadline');
     expect(late.stdout).not.toContain('node collect');
     const child = "trap 'echo gh-terminated' TERM; sleep 3";
-    const stopped = run(999, 0, 240, [process.execPath, '-e',
+    const stopped = run(999, 0, 240, ['env', 'node', '-e',
       `require('node:child_process').execFileSync('bash',['-c',${JSON.stringify(child)}],{stdio:'inherit'})`]);
     expect(stopped.status).toBe(124);
     expect(stopped.stdout).toContain('gh-terminated');

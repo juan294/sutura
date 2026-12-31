@@ -84,7 +84,7 @@ try {
   assert.equal((await post('')).status, 400);
   assert.equal((await post(' '.repeat(1025))).status, 413);
   assert.equal((await post(text.padEnd(257))).status, 400);
-  assert.equal((await post(text.replace('{', '{"caseId":"python-repair",'), '/parsed')).status, 400);
+  assert.equal((await post('{"caseId":"python-repair",' + text.slice(1), '/parsed')).status, 400);
   assert.equal((await post(JSON.stringify(text), '/parsed')).status, 400);
   const padded = request(base + '/parsed', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
   padded.write(text);

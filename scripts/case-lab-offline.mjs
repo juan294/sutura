@@ -185,13 +185,13 @@ async function load(browser, url, slow) {
     await page.goto(url);
     await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
     if (new URL(url).pathname === '/') await page.locator('.button-live:enabled').first().waitFor();
-    if (url.endsWith(result)) await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.includes('raw.githubusercontent.com')));
+    if (url.endsWith(result)) await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => new URL(r.name).hostname === 'raw.githubusercontent.com'));
     return await page.evaluate(() => ({
       paint: performance.getEntriesByName('first-contentful-paint')[0].startTime,
       enabled: performance.getEntriesByName('enabled')[0]?.startTime,
       load: performance.getEntriesByType('navigation')[0].loadEventEnd,
       insights: performance.getEntriesByType('resource').find(r => r.name.endsWith('/_vercel/insights/script.js'))?.duration,
-      read: performance.getEntriesByType('resource').find(r => r.name.includes('raw.githubusercontent.com') || r.name.endsWith('/api/health'))?.startTime,
+      read: performance.getEntriesByType('resource').find(r => new URL(r.name).hostname === 'raw.githubusercontent.com' || r.name.endsWith('/api/health'))?.startTime,
     }));
   } finally { await page.close(); }
 }

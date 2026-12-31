@@ -334,7 +334,7 @@ describe('pages', () => {
     expect(page).toContain('<title>Greenwash trap · Recorded live result · Refused</title>');
     expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(page).toContain('<main id="main" class="case-lab" data-page="replay" data-site-root="/">');
-    expect(page.match(/<script[^>]*>/gu)).toEqual(['<script defer src="/offline.js">']);
+    expect(page.match(/<script[^>]*>/giu)).toEqual(['<script defer src="/offline.js">']);
     expect(page).not.toContain('rel="canonical"');
     expect(page).not.toContain('og:url');
     expect(page).not.toContain('name="robots"');
@@ -345,7 +345,7 @@ describe('pages', () => {
     const scripted = renderPage({ title: 't', description: 'd', siteRoot: '/x/', path: '/x/', body: '', script: 'case-lab.js', identifiers: {} });
     expect(scripted).toContain('<script src="/x/case-lab.js" defer></script>');
     expect(scripted).toContain('<a href="/x/about/">About</a> · <a href="/x/privacy/">Privacy</a>');
-    expect(scripted.match(/<script[^>]*>/gu)).toEqual(['<script src="/x/case-lab.js" defer>', '<script defer src="/x/offline.js">']);
+    expect(scripted.match(/<script[^>]*>/giu)).toEqual(['<script src="/x/case-lab.js" defer>', '<script defer src="/x/offline.js">']);
   });
 
   it('starts the deferred app before offline registration and Insights', () => {
