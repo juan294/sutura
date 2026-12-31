@@ -66,6 +66,8 @@ export interface AuditContract {
   twoApprovers: boolean;
   /** Output limit of one request, including hidden reasoning. */
   maxTokens: number;
+  /** Largest accepted request. A larger one stops the run; no evidence is cut to fit. */
+  requestBytes: number;
   /** Request bytes for each reserved input token. */
   bytesPerInputToken: number;
   /** Time that an ordinary run keeps free for the fresh suite rerun and the audit. */
@@ -78,11 +80,11 @@ export interface AuditContract {
  * reservation still stops the run. The slowest pair of approvals took 60 seconds.
  */
 const LIVE_AUDIT: AuditContract = Object.freeze({
-  prompt: ADVERSARIAL_AUDIT_PROMPT, twoApprovers: true, maxTokens: 8_192, bytesPerInputToken: 3, reservedSec: 120,
+  prompt: ADVERSARIAL_AUDIT_PROMPT, twoApprovers: true, maxTokens: 8_192, requestBytes: 33_000, bytesPerInputToken: 3, reservedSec: 120,
 });
 /** The rules up to v0.5.3. Only the replay of such a run uses them. */
 const RECORDED_AUDIT: AuditContract = Object.freeze({
-  prompt: auditPrompt([]), twoApprovers: false, maxTokens: 4_096, bytesPerInputToken: 1, reservedSec: 60,
+  prompt: auditPrompt([]), twoApprovers: false, maxTokens: 4_096, requestBytes: 32_000, bytesPerInputToken: 1, reservedSec: 60,
 });
 
 export function auditContract(llm: { readonly recordedAudit?: boolean }): AuditContract {

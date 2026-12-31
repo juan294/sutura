@@ -31,7 +31,7 @@ export interface CliIo {
 
 export interface CliDependencies {
   assess?: (request: AssessArguments) => Promise<RepositoryAssessment>;
-  heal?: (request: HealArguments) => Promise<CaseFile>;
+  heal?: (request: HealArguments, onCost?: (cost: CostLedger) => void) => Promise<CaseFile>;
   init?: (request: InitArguments) => Promise<SetupResult>;
   doctor?: (request: DoctorArguments) => Promise<DoctorResult>;
   audit?: (request: AuditArguments) => Promise<AuditFile>;
@@ -83,6 +83,7 @@ async function infraStop(
   caseDir: string,
   error: unknown,
   configuredRuntime?: 'node' | 'python',
+  cost?: CostLedger,
 ): Promise<CaseFile> {
   const recovery = describeTerminalRecovery(error);
   const reason = stopReason(error);
@@ -102,7 +103,7 @@ async function infraStop(
     triage: notRunTriageVerdict(),
     race: [],
     outcome: 'infra-stop',
-    cost: emptyLedger(),
+    cost: cost ?? emptyLedger(),
     policy: { baseRef: 'local', baseSha: 'local', policySha: 'unavailable' },
     stages: [{
       stage: 'policy',
@@ -110,7 +111,7 @@ async function infraStop(
       nodeId: 'node-001',
       metrics: {},
       network: 'disabled',
-      note: 'CLI stopped after an unhandled runtime failure; provider completion and cost are unavailable',
+      note: `CLI stopped after an unhandled runtime failure; ${cost ? 'the cost lists only model requests that finished, and sandbox cost is unavailable' : 'provider completion and cost are unavailable'}`,
     }],
   };
 }
@@ -222,11 +223,12 @@ export async function runCli(
   }
 
   let caseFile: CaseFile;
+  let cost: CostLedger | undefined;
   try {
-    caseFile = await (dependencies.heal ?? healFromEnvironment)(request);
+    caseFile = await (dependencies.heal ?? healFromEnvironment)(request, (ledger) => { cost = ledger; });
   } catch (error) {
     if (error instanceof CliSemanticConfigError) { writeError(`${publicError(error)}\n`); return 2; }
-    caseFile = await infraStop(request.caseDir, error, request.runtime);
+    caseFile = await infraStop(request.caseDir, error, request.runtime, cost);
   }
   write(`${JSON.stringify(caseFile)}\n`);
   return 0;

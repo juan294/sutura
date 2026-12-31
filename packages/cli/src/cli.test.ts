@@ -170,7 +170,7 @@ describe('runCli', () => {
     expect(exitCode).toBe(0);
     expect(stderr).toEqual([]);
     expect(JSON.parse(stdout.join(''))).toMatchObject({ outcome: 'fixed', cost: { entries: [] } });
-    expect(heal).toHaveBeenCalledWith(expect.objectContaining({ caseDir: '/tmp/case', tavilyEnabled: false }));
+    expect(heal).toHaveBeenCalledWith(expect.objectContaining({ caseDir: '/tmp/case', tavilyEnabled: false }), expect.any(Function));
   });
 
   it('returns usage errors on stderr without starting a heal', async () => {
@@ -207,6 +207,19 @@ describe('runCli', () => {
     });
     expect(stdout.join('')).not.toContain('private');
     expect(stdout.join('')).not.toContain('abc123');
+  });
+
+  it('keeps the cost of the model requests that finished before the failure', async () => {
+    const stdout: string[] = [];
+    const entry = { role: 'nano' as const, model: 'test-model', inTok: 10, outTok: 1, reasoningTok: 0, usd: 0.01 };
+    await runCli(
+      ['heal', '--case-dir', '/tmp/case', '--format', 'json'],
+      { write: (value) => stdout.push(value) },
+      { heal: async (_request, onCost) => { onCost?.({ entries: [entry], totalUsd: () => 0.01 }); throw new Error('sandbox failed'); } },
+    );
+    const result = JSON.parse(stdout.join(''));
+    expect(result.cost.entries).toEqual([entry]);
+    expect(result.stages[0].note).toContain('lists only model requests that finished');
   });
 
   it('retains the terminal provider error and removes signed URLs before bounding diagnostics', async () => {

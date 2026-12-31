@@ -8,9 +8,6 @@ import type { ChatMessage, ChatOptions, TierLlm } from '../llm/types.js';
 import type { ModelPrice, ModelTier } from '../llm/cost.js';
 import type { RepositoryPolicy } from '../policy/schema.js';
 
-// A bounded audit request is reserved before repair. Larger requests abstain;
-// no candidate or evidence is truncated to fit the reservation.
-const AUDIT_REQUEST_BYTES = 32_000;
 export function modelReservationUsd(bytes: number, tokens: number, price: ModelPrice): number {
   if (![price.input, price.output].every((value) => Number.isFinite(value) && value >= 0)) throw new Error('Invalid model price quote');
   return Math.max(0.000001, Math.ceil((bytes * price.input + tokens * price.output)) / 1_000_000);
@@ -150,7 +147,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
         ...(options?.toolChoice === undefined ? {} : { tool_choice: options.toolChoice }),
       }));
       const audit = reservation && auditContract(delegate);
-      if (audit && (tier !== 'ultra' || bytes > AUDIT_REQUEST_BYTES || tokens > audit.maxTokens)) throw new BudgetExceededError('inferenceCostUsd');
+      if (audit && (tier !== 'ultra' || bytes > audit.requestBytes || tokens > audit.maxTokens)) throw new BudgetExceededError('inferenceCostUsd');
       const selected = options?.quotedRoute ?? delegate.modelQuote?.(tier, messages, options);
       const quote = selected === undefined ? undefined : Object.freeze({ ...selected, price: Object.freeze({ ...selected.price }) });
       if (!quote) throw new Error('Model price quote is unavailable');
@@ -175,7 +172,7 @@ export function reserveRecoveryAudit(input: BudgetedPortsInput & { policy: Repos
   const auditCostUsd = [{}, audit.twoApprovers ? { approver: 'second' as const } : {}].reduce((sum, approver) => {
     const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: audit.maxTokens, ...approver });
     if (!quote) throw new Error('Audit model price quote is unavailable');
-    return sum + modelReservationUsd(Math.ceil(AUDIT_REQUEST_BYTES / audit.bytesPerInputToken), audit.maxTokens, quote.price);
+    return sum + modelReservationUsd(Math.ceil(audit.requestBytes / audit.bytesPerInputToken), audit.maxTokens, quote.price);
   }, 0);
   const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: auditCostUsd, elapsedTimeSec: input.verificationAllowance ? 0 : audit.reservedSec });
   let active = true;

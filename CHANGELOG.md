@@ -13,6 +13,7 @@
 - A preparation or reproduction command that reaches its own sandbox time limit (120 seconds by default) no longer ends the run with `Repair elapsedTimeSec budget is exhausted`. The controller stopped waiting at the exact limit, so the timed-out result that ConTree sends shortly after it never arrived. Sutura now receives that result with its output and cost. The monitor still fails, now with the terminal reason `sandbox-timeout` and the stage that was slow. In `sutura verify`, a baseline that reaches its limit is an infrastructure stop and no longer an exhausted budget.
 - The Case Lab reads results within fixed bounds, recovers a publication that did not finish, saves the request address before it dispatches, and recovers a lost dispatch reply without a second run. A live result is published only when one monitor run, its native checks and a strict replay agree.
 - The Placebo live operator observes a run again when GitHub answers 404 for a run it has just created. It never dispatches that run twice.
+- `sutura heal` reports the cost of the finished model requests when a provider error stops the run. Before, it reported zero.
 - `sutura eval` restores interrupted ATIF exports: with `--force`, a failed export puts the previous output files back.
 - `sutura assess` reports an incomplete scan when it reaches its time limit, and no longer returns job decisions that assumed a complete scan.
 
@@ -37,7 +38,6 @@ The Case Lab shows its v0.5.3 evidence until the v0.5.4 release benchmark binds 
 
 ### Known issues
 
-- S4: a patch whose complete audit request is larger than 32,000 bytes is never approved. The longer audit instructions lower the largest patch by about 900 characters.
 - S4: no workflow tests Node 22 any more, although the packages declare `node >=22`.
 
 ## [0.5.3] - 2026-12-09

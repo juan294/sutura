@@ -99,7 +99,7 @@ describe('budget of two approvers', () => {
     const budget = new RepairBudget();
     reserve(client(() => yes).llm, budget);
     const held = budget.snapshot();
-    const input = Math.ceil(32_000 / 3);
+    const input = Math.ceil(33_000 / 3);
     expect(held.inferenceCostUsd).toBeCloseTo((input * (1.32 + 1.4) + 8_192 * (3.96 + 4.4)) / 1e6, 5);
     expect(held.modelTurns).toBe(2);
     expect(Math.floor((budget.limits.inferenceCostUsd - held.inferenceCostUsd) / 0.05)).toBe(3);
@@ -115,6 +115,18 @@ describe('budget of two approvers', () => {
     expect(result.approved).toBe(true);
     expect(models()).toEqual([DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]);
     await expect(ports.llm.chat('ultra', [], { maxTokens: 8_192 })).rejects.toThrow(BudgetExceededError);
+  });
+
+  it('audits every patch that v0.5.3 could audit', async () => {
+    const audits = async (recorded: boolean, size: number) => {
+      const ports = reserve(client(() => yes, recorded).llm, new RepairBudget());
+      return adjudicate(ports.llm, { ...CONTEXT, diff: `+${'a'.repeat(size)}` }).then(({ approved }) => approved, () => false);
+    };
+    let largest = 26_000;
+    while (await audits(true, largest + 50)) largest += 50;
+    expect(largest).toBeLessThan(32_000);
+    expect(await audits(false, largest)).toBe(true);
+    expect(await audits(false, largest + 500)).toBe(false);
   });
 
   it('stops the run, and refuses nothing, when an answer costs more than its reservation', async () => {
