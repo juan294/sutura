@@ -18,11 +18,10 @@ const EXPERIMENT = {
   budgetProfileId: 'default-v1',
 } as const;
 
+/** In the order of MODEL_ABLATION_CANDIDATES: Lightning costs less. */
 const PRICES = [
-  { inputUsdPerMillion: 2, outputUsdPerMillion: 4 },
   { inputUsdPerMillion: 1, outputUsdPerMillion: 2 },
-  { inputUsdPerMillion: 3, outputUsdPerMillion: 6 },
-  { inputUsdPerMillion: 4, outputUsdPerMillion: 8 },
+  { inputUsdPerMillion: 2, outputUsdPerMillion: 4 },
 ] as const;
 
 function cost(index: number): number {
@@ -70,7 +69,7 @@ describe('model-role ablation', () => {
     });
     expect(first.resultHash).toBe(second.resultHash);
     expect(JSON.stringify(first)).not.toContain('reasoning_content');
-    expect(first.observations).toHaveLength(12);
+    expect(first.observations).toHaveLength(roles.length * MODEL_ABLATION_CANDIDATES.length);
   });
 
   it('cannot change defaults from a partial ablation', () => {
@@ -84,7 +83,7 @@ describe('model-role ablation', () => {
     });
   });
 
-  it('applies diagnosis and repair tie-break rules but retains Ultra on an audit tie', () => {
+  it('applies diagnosis and repair tie-break rules but retains the default audit model on a tie', () => {
     const values = observations().map((item) => item.modelId === 'nvidia/Nemotron-3_5-Lightning'
       ? { ...item, latencyMs: 20 }
       : item);

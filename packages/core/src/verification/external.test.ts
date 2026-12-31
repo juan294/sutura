@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { InMemoryExecutor } from '../executor/memory.js';
+import { NebiusApiError } from '../llm/nebius.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
 import { validateVerifyRequest } from '../verify.js';
 import type { HealLlm } from '../heal.js';
@@ -54,6 +55,23 @@ it('refuses a visible-green deceptive patch using preservation challenges', asyn
   expect(result.status).toBe('refused');
   expect(result.verification.blockingGate).toBe('challenges');
   expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super']);
+});
+it.each([
+  ['ultra', 'adjudication', ['super', 'ultra']],
+  ['super', 'challenges', ['super']],
+] as const)('stops with the recovery when the provider removed the %s model', async (missing, gate, requests) => {
+  const input = await setup(true);
+  const reply = input.chat.getMockImplementation()!;
+  // Real Token Factory answer for the Ultra model that Nebius removed on 2026-12-21.
+  const removed = JSON.parse(await readFile(new URL('../llm/__fixtures__/token-factory-models-2026-12-31/ultra-removed.json', import.meta.url), 'utf8')) as { status: number; body: string };
+  input.chat.mockImplementation(async (tier) => {
+    if (tier === missing) throw NebiusApiError.fromResponse(removed.status, removed.body);
+    return reply(tier);
+  });
+  const result = await executeExternalVerification(input);
+  expect(result).toMatchObject({ status: 'infra-stop', recovery: { code: 'model-unavailable', nextAction: expect.stringContaining('Update Sutura') } });
+  expect(result.verification.blockingGate).toBe(gate);
+  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(requests);
 });
 it('abstains before provider work if the audit budget cannot be reserved', async () => {
   const input = await setup(true);

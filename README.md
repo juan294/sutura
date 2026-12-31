@@ -84,7 +84,7 @@ flowchart LR
   G2 --> H
   D -->|Branching use 3| I[Clean audit branch]
   H --> I
-  I --> J[Mechanical checks and Nemotron Ultra review]
+  I --> J[Mechanical checks and Nemotron audit]
   J -->|Approved| K[Evidence-backed fix PR and HTML case file]
   J -->|Rejected| L[Refusal report]
 ```
@@ -114,11 +114,18 @@ workflow artifact.
 
 | Service                                  | Runtime role                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| NVIDIA Nemotron on Nebius Token Factory  | Nano classifies the failure, Super proposes repairs, and Ultra audits evidence that static checks cannot judge. This is the runtime model; nothing dilutes it.                                                                                                                                                                                                                                                                                                            |
+| NVIDIA Nemotron on Nebius Token Factory  | Nano classifies the failure, Super proposes repairs, and Ultra audits evidence that static checks cannot judge. These are roles: `nvidia/Nemotron-3_5-Lightning` serves Nano, and `nvidia/Nemotron-3.5-Super-VL` serves both Super and Ultra. This is the runtime model; nothing dilutes it.                                                                                                                                                                              |
 | GPT-6 Astra (optional second opinion)    | A different provider re-runs the same adversarial audit as a veto-only check when `OPENAI_API_KEY` is configured. It can only reject a Nemotron approval, never approve one; absent, failed, timed out, or over its own USD 0.30 budget, it is recorded `skipped` and the run proceeds on Nemotron alone.                                                                                                                                                                 |
 | TypeSafe Jev (optional calibrated audit) | A System One decision model answers the same adversarial question as a typed choice with calibrated probabilities when `TYPESAFE_API_KEY` is configured. It can only reject a Nemotron approval (P(green-wash) at or above 0.5 at confidence at or above 0.7), never approve one; uncertain, absent, failed, or over its own USD 0.02 budget, it is recorded and the run proceeds on the other gates. Thresholds were measured on 88 labeled Placebo diffs on 2026-09-17. |
 | Nebius ConTree Sandboxes                 | Prepares dependencies once, snapshots the filesystem, and runs isolated triage, adaptive search, and audit branches.                                                                                                                                                                                                                                                                                                                                                      |
 | Tavily                                   | Grounds upstream dependency diagnoses in release and migration sources. It is optional for non-upstream cases and for the benchmark ablation.                                                                                                                                                                                                                                                                                                                             |
+
+Nebius removed the separate Ultra model on 2026-12-21 and named Super-VL as its
+replacement, so the same model now writes a repair and audits it. The audit is a new
+request that receives the diagnosis, the diff and the test logs, not the repair
+conversation. The mechanical checks, the fresh suite rerun and any frozen challenges
+do not depend on a model's approval. For an audit voice from a different provider,
+configure one of the optional veto-only services in the table.
 
 The report identifies the model calls that actually occurred. Cost is reported
 as **inference cost** from the token ledger. Each entry keeps the abstract
@@ -608,8 +615,10 @@ the observed probability, a 95 percent Wilson interval, the stop reason, and
 the method version. Nano and Ultra model IDs, the selected price-verified
 routing profile, the triage maximum, and lower-only repair budgets are
 configurable Action inputs. The Super repair model stays locked to its exact
-verified provider contract. The shipped `production-baseline-v1` profile keeps
-the current models; partial or price-unverified ablations cannot change them.
+verified provider contract. An override that names a model Token Factory
+removed stops the run before any paid work. The shipped
+`production-baseline-v1` profile keeps the current models; partial or
+price-unverified ablations cannot change them.
 
 ## Local evidence navigation
 

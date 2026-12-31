@@ -216,7 +216,7 @@ export function parseTerminalFailureJson(content) {
   const failureDetails = boundedFailureDetails(failure.details);
   const recovery = value.recovery;
   const recoveryAction = recovery && recovery.code === failure.code && recovery.stage === failure.stage &&
-    ['exact-source-unavailable', 'provider-disk-exhausted'].includes(recovery.code) &&
+    ['exact-source-unavailable', 'provider-disk-exhausted', 'model-unavailable'].includes(recovery.code) &&
     typeof recovery.nextAction === 'string' && recovery.nextAction.length > 0 && recovery.nextAction.length <= 1_000 &&
     !/[\u0000-\u001f\u007f]/u.test(recovery.nextAction) ? recovery.nextAction : undefined;
   return {

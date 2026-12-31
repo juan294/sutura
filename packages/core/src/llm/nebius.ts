@@ -291,7 +291,20 @@ function parseToolCalls(value: unknown): readonly FunctionToolCall[] {
   }));
 }
 
+/** Token Factory's typed answer for a model it does not serve; any other HTTP 404 proves nothing. */
+function namesMissingModel(status: number | undefined, body: string): boolean {
+  if (status !== 404) return false;
+  try {
+    return (JSON.parse(body) as { error?: { code?: unknown } } | null)?.error?.code === 'model_not_found';
+  } catch {
+    return false;
+  }
+}
+
 export class NebiusApiError extends Error {
+  readonly code: 'model-unavailable' | undefined;
+  readonly stage: 'provider-operation' | undefined;
+
   constructor(
     message: string,
     readonly status: number | undefined,
@@ -300,6 +313,9 @@ export class NebiusApiError extends Error {
   ) {
     super(message, options);
     this.name = 'NebiusApiError';
+    const missing = namesMissingModel(status, body);
+    this.code = missing ? 'model-unavailable' : undefined;
+    this.stage = missing ? 'provider-operation' : undefined;
   }
 
   static fromResponse(status: number, body: string): NebiusApiError {
@@ -323,6 +339,13 @@ export class NebiusApiError extends Error {
       body,
     );
   }
+}
+
+/** The typed missing-model error, thrown directly or wrapped once by a JSON repair request. */
+export function missingModelError(error: unknown): NebiusApiError | undefined {
+  const candidates = error instanceof Error ? [error, error.cause] : [];
+  return candidates.find((item): item is NebiusApiError =>
+    item instanceof NebiusApiError && item.code === 'model-unavailable');
 }
 
 export class NebiusResponseError extends Error {

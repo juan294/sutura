@@ -2,7 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RepairBranchRunError, ReplayRecorder, loadConfig, semanticConfig, DecisionSession, type OrchestrationContext } from '@sutura/core';
+import { NebiusApiError, RepairBranchRunError, ReplayRecorder, loadConfig, semanticConfig, DecisionSession, type OrchestrationContext } from '@sutura/core';
 
 import { GitHubAdapter, type GitHubApi } from './github.js';
 import { withFailureSafeCheck } from './failure-safe.js';
@@ -241,6 +241,11 @@ describe('runAction input guards', () => {
   });
 });
 
+ it('names the next action when verify mode stops with a recovery',async()=>{
+ const setFailed=vi.fn();
+ await runAction({readAction:()=>({mode:'verify',githubToken:'token',runId:'77',triageN:1,requireFixed:false,captureReplay:false,environment:{}}),loadConfiguration:()=>({contreeToken:'token',contreeProject:'project'} as never),repository:()=>({owner:'owner',repo:'repo'}),environment:{GITHUB_RUN_ID:'88'},readVerification:()=>({sourceSha:SHA,policyBaseSha:SHA,candidateDiff:'diff',failingCommandId:'diagnosed'}),verify:async()=>({status:'infra-stop' as const,recovery:{code:'model-unavailable',nextAction:'Update Sutura.'}}),setFailed});
+ expect(setFailed).toHaveBeenCalledWith('Sutura verification: infra-stop. Update Sutura.');
+ });
  it('dispatches verify mode without constructing repair orchestration',async()=>{
  const verify=vi.fn(async()=>({status:'refused' as const}));const setFailed=vi.fn();
  await runAction({readAction:()=>({mode:'verify',githubToken:'token',runId:'77',triageN:1,requireFixed:false,captureReplay:false,environment:{}}),loadConfiguration:()=>({contreeToken:'token',contreeProject:'project'} as never),repository:()=>({owner:'owner',repo:'repo'}),environment:{GITHUB_RUN_ID:'88'},readVerification:()=>({sourceSha:SHA,policyBaseSha:SHA,candidateDiff:'diff',failingCommandId:'diagnosed'}),verify,setFailed});
@@ -495,6 +500,14 @@ describe('Jev semantic orchestration wiring', () => {
       mockOrchestrate.mockReset();
       mockOrchestrate.mockImplementation(() => { throw new Error('stop before repair orchestration'); });
     }
+  });
+
+  it('names the next action when a repair stops because the provider removed a model', async () => {
+    mockOrchestrate.mockImplementationOnce(() => { throw NebiusApiError.fromResponse(404, '{"error":{"code":"model_not_found","message":"The model does not exist."}}'); });
+    const setFailed = vi.fn();
+    await runAction({ readAction: () => action, repository: () => ({ owner: 'acme', repo: 'widget' }), environment: { GITHUB_RUN_ID: '88' }, setFailed });
+    expect(setFailed).toHaveBeenCalledWith(expect.stringMatching(/Update Sutura/u));
+    expect(mockSetOutput).toHaveBeenCalledWith('terminal-reason', 'model-unavailable');
   });
 
   it('validates selected semantics before constructing provider clients or orchestrating', async () => {

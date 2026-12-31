@@ -73,6 +73,22 @@ describe('createTokenFactoryClient', () => {
     expect(RETIRED_VERIFIED_MODELS.super).toContain('nvidia/nemotron-3-super-120b-a12b');
   });
 
+  it('uses the Nebius-named replacement for the Ultra model removed on 2026-12-21', () => {
+    expect(DEFAULT_MODELS.ultra).toBe('nvidia/Nemotron-3.5-Super-VL');
+    expect(RETIRED_VERIFIED_MODELS.ultra).toEqual(['nvidia/Nemotron-3-Ultra-550b-a55b']);
+  });
+
+  it('replays a recorded Ultra run at the price that the run paid', () => {
+    const models = { ...DEFAULT_MODELS, ultra: RETIRED_VERIFIED_MODELS.ultra[0] };
+    const quote = (recordedReplay: boolean) => createTokenFactoryClient({
+      apiKey: 'replay-only', models, recordedReplay,
+    }, { fetch: vi.fn() }).modelQuote('ultra', []);
+    expect(quote(true)).toMatchObject({ modelId: 'nvidia/Nemotron-3-Ultra-550b-a55b', price: { input: 1, output: 3 } });
+    const current = createTokenFactoryClient({ apiKey: 'replay-only', recordedReplay: true }, { fetch: vi.fn() });
+    expect(current.modelQuote('ultra', []).price).toEqual({ input: 0.3, output: 0.9 });
+    expect(current.modelQuote('super', []).price).toEqual({ input: 0.3, output: 0.9 });
+  });
+
   it('rejects a retired Super model for a live client before any request', () => {
     const fetch = vi.fn();
     expect(() => createTokenFactoryClient({
@@ -86,7 +102,7 @@ describe('createTokenFactoryClient', () => {
     const retired = {
       nano: RETIRED_VERIFIED_MODELS.nano[0],
       super: RETIRED_VERIFIED_MODELS.super[0],
-      ultra: DEFAULT_MODELS.ultra,
+      ultra: RETIRED_VERIFIED_MODELS.ultra[0],
     };
     const client = createTokenFactoryClient({
       apiKey: 'replay-only', models: retired, recordedReplay: true, routingProfileId: 'development-adaptive-v1',

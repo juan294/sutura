@@ -18,13 +18,21 @@ export type TokenUsage = Pick<
 
 /** Exact catalog values checked on this date; future pricing requires a new record. */
 export const DEFAULT_MODEL_PRICE_PROVENANCE = Object.freeze({
-  asOf: '2026-10-31', source: 'https://tokenfactory.nebius.com/model-catalog.md',
+  asOf: '2026-12-31', source: 'https://tokenfactory.nebius.com/model-catalog.md',
 });
 /** Prices in USD per one million tokens at the recorded provenance date. */
 export const DEFAULT_MODEL_PRICES: ModelPrices = {
   nano: { input: 0.06, output: 0.24 },
   super: { input: 0.3, output: 0.9 },
-  ultra: { input: 1, output: 3 },
+  ultra: { input: 0.3, output: 0.9 },
+};
+
+/**
+ * Last catalog price of a removed model whose price differs from its role's current price. Replay
+ * needs it: a recorded run reserved and settled its budget at this price.
+ */
+export const RETIRED_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
+  'nvidia/Nemotron-3-Ultra-550b-a55b': { input: 1, output: 3 },
 };
 
 const TOKENS_PER_MILLION = 1_000_000;

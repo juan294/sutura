@@ -294,14 +294,14 @@ function renderRejections(file: CaseLabCaseFile | undefined): string {
 function renderAudit(file: CaseLabCaseFile | undefined): string {
   if (!file) return '';
   if (!file.audit) {
-    return section('audit', 'Clean audit branch and Ultra verdict', '<p class="empty"><strong>Not run.</strong> No candidate survived for adversarial audit.</p>');
+    return section('audit', 'Clean audit branch and audit verdict', '<p class="empty"><strong>Not run.</strong> No candidate survived for adversarial audit.</p>');
   }
   const rows = file.audit.checks.map((check) => [
     `<code>${escapeHtml(check.name)}</code>`,
     escapeHtml(auditCheckLabel(check)),
     escapeHtml(auditCheckEvidence(check)),
   ]);
-  return section('audit', 'Clean audit branch and Ultra verdict', `<p>Verdict: <strong>${file.audit.approved ? 'approved' : 'rejected'}</strong> · policy <code>${escapeHtml(file.policy.policySha)}</code> at <code>${escapeHtml(file.policy.baseRef)}</code></p>${table(['Check', 'Result', 'Evidence'], rows)}${auditVoiceDisclosure(file.audit.checks) ? `<p>${auditVoiceDisclosure(file.audit.checks)}</p>` : ''}<p>${escapeHtml(file.audit.reasoning)}</p>`);
+  return section('audit', 'Clean audit branch and audit verdict', `<p>Verdict: <strong>${file.audit.approved ? 'approved' : 'rejected'}</strong> · policy <code>${escapeHtml(file.policy.policySha)}</code> at <code>${escapeHtml(file.policy.baseRef)}</code></p>${table(['Check', 'Result', 'Evidence'], rows)}${auditVoiceDisclosure(file.audit.checks) ? `<p>${auditVoiceDisclosure(file.audit.checks)}</p>` : ''}<p>${escapeHtml(file.audit.reasoning)}</p>`);
 }
 
 function renderOutcome(result: CaseLabResult): string {

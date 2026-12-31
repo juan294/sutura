@@ -73,13 +73,19 @@ function diagnosticExcerpt(reason: string): string {
   return reason.slice(0, headLength) + marker + reason.slice(-(limit - headLength - marker.length));
 }
 
+/** The provider's message, followed by what to do about it when the cause is known. */
+function stopReason(error: unknown): string {
+  const recovery = describeTerminalRecovery(error);
+  return publicError(`${error instanceof Error ? error.message : String(error)}${recovery ? ` ${recovery.nextAction}` : ''}`);
+}
+
 async function infraStop(
   caseDir: string,
   error: unknown,
   configuredRuntime?: 'node' | 'python',
 ): Promise<CaseFile> {
   const recovery = describeTerminalRecovery(error);
-  const reason = publicError(`${error instanceof Error ? error.message : String(error)}${recovery ? ` ${recovery.nextAction}` : ''}`);
+  const reason = stopReason(error);
   const caseName = caseDir.split(/[\\/]/u).filter(Boolean).at(-1) ?? 'case';
   const runtime = configuredRuntime ?? await detectLocalRuntimeId(caseDir).catch(() => 'node' as const);
   return {
@@ -200,7 +206,7 @@ export async function runCli(
       write(`${JSON.stringify(auditFile)}\n`);
       return 0;
     } catch (error) {
-      writeError(`${publicError(error)}\n`);
+      writeError(`${stopReason(error)}\n`);
       return 1;
     }
   }

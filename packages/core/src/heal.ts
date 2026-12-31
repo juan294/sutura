@@ -104,6 +104,7 @@ import type { DiagnosisLlm } from './diagnose/classify.js';
 import type { CapacitySnapshot } from './llm/types.js';
 import type { ChatMessage, ChatOptions, TierLlm } from './llm/types.js';
 import type { ModelTier } from './llm/cost.js';
+import { watchRemovedModel } from './llm/removed-model.js';
 import { createHash } from 'node:crypto';
 import { evaluateCounterfactuals } from './counterfactual/evaluate.js';
 import type {
@@ -1077,26 +1078,30 @@ export async function repairFailure(ctx: RepairFailureContext): Promise<CaseFile
     decisionSession = new DecisionSession({ ...ctx.semantic, now, deadline: started + budget.remainingElapsedTimeSec() * 1000,
       remainingMs: () => budget.remainingElapsedTimeSec() * 1000 });
   }
+  const watch = watchRemovedModel(tracedLlm(ctx.llm, trace));
   const fullContext = {
     ...(decisionSession ? { decisionSession } : {}),
-    ...ctx, policy, llm: tracedLlm(ctx.llm, trace),
+    ...ctx, policy, llm: watch.llm,
     ...(ctx.secondOpinion === undefined ? {} : { secondOpinion: tracedAuditLlm(ctx.secondOpinion, trace) }),
     ...(ctx.typesafeAudit === undefined ? {} : { typesafeAudit: tracedTypeSafeAudit(ctx.typesafeAudit, trace) }),
     stageLedger: ledger, traceRecorder: trace,
   };
   const charged = budgetedRecoveryPorts({ budget, llm: fullContext.llm, executor: ctx.executor, operationIdPrefix: `repair-${ctx.runId}-initial` });
   const progress: { diagnosis?: Diagnosis; triage?: CaseFile['triage'] } = {};
+  let file: CaseFile;
   try {
-    const file = await repairFailureWithinBudget(fullContext, budget, charged, progress);
-    return generated?.attach(file) ?? file;
+    file = await repairFailureWithinBudget(fullContext, budget, charged, progress);
   } catch (error) {
     if (!(error instanceof BudgetExceededError)) throw error;
     ensureTraceStarted(trace);
     ledger.record({ stage: 'search', attempt: 1, network: 'disabled', note: `Budget abstention: ${error.message}` });
-    const file = makeCaseFile(fullContext, progress.diagnosis ?? classifyMechanically(ctx.failedLog),
+    file = makeCaseFile(fullContext, progress.diagnosis ?? classifyMechanically(ctx.failedLog),
       progress.triage ?? notRunTriageVerdict(), [], 'gave-up');
-    return generated?.attach(file) ?? file;
   }
+  // Without one of its models a run cannot conclude that no repair exists or that a patch is bad.
+  const removed = watch.removed();
+  if (removed) throw removed;
+  return generated?.attach(file) ?? file;
 }
 
 async function repairFailureWithinBudget(

@@ -15,10 +15,12 @@ import { BudgetExceededError, RepairBudget, type RepairBudgetOverrides } from '.
 import type { Executor } from '../executor/types.js';
 import { runWithinCommandLimit } from '../executor/deadlines.js';
 import type { AuditLlm } from '../audit/audit.js';
+import { watchRemovedModel } from '../llm/removed-model.js';
 import type { TypeSafeAuditClient } from '../llm/typesafe.js';
 import { AllowlistedExecutor, type HealLlm } from '../heal.js';
 import { policyAllowsSourceRead } from '../policy/evaluate.js';
 import type { RepositoryPolicy } from '../policy/schema.js';
+import { describeTerminalRecovery } from '../report/terminal-recovery.js';
 import { detectRuntimeAtPath } from '../runtime/detect.js';
 import { applyAndRun, prepareAndReproduce, type VerifyReproduction } from '../verify-execution.js';
 import type { ValidatedVerifyRequest } from '../verify.js';
@@ -86,7 +88,8 @@ function preparationExecutor(executor: Executor, budget: RepairBudget): Executor
 /** Runs supplied bytes through the same frozen challenge and full audit stack as generated repairs. */
 export async function executeExternalVerification(input: ExternalVerificationInput): Promise<ExternalVerificationResult> {
   const recorder = new VerificationExecutionRecorder(input);
-  input = { ...input, executor: recorder.executor, llm: recorder.llm };
+  const watch = watchRemovedModel(recorder.llm);
+  input = { ...input, executor: recorder.executor, llm: watch.llm };
   const budget = new RepairBudget(input.budgets, Date.now, input.controllerStartedAt);
   // External verification requires a declared contract to support an acceptance.
   let policy = { ...input.policy, verification: { ...input.policy.verification, mode: 'required' as const, contracts: input.policy.verification?.contracts ?? [] } };
@@ -100,6 +103,7 @@ export async function executeExternalVerification(input: ExternalVerificationInp
   let selectedCandidate: { imageId: string; diffSha256: string } | null = null;
   let phase: OrderedVerificationGate = 'reproduction';
   const finish = (verification: SharedVerificationOutcome): ExternalVerificationResult => {
+    recovery ??= describeTerminalRecovery(watch.removed());
     const status = verificationApproved(verification) ? 'verified-supplied-patch' : verification.status === 'infra-stop' ? 'infra-stop' : verification.status === 'insufficient' ? 'insufficient' : 'refused';
     const record = recorder.finish({
       identity: { sourceSha: input.request.sourceSha, policyBaseSha: input.request.policyBaseSha,

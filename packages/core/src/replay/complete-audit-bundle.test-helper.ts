@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { ADVERSARIAL_AUDIT_PROMPT } from '../audit/adjudicate.js';
 import type {
   CancellationResult,
   Executor,
@@ -200,7 +201,8 @@ export async function createAuditPathReplayBundleForTest(
           errorExcerpt: grounding ? BUILD_FAILURE : 'TS2322: Type number is not assignable to type string',
         })));
       }
-      if (body.model === CONFIGURATION.models.super) {
+      // One model serves the Super and Ultra roles, so only the prompt tells an audit from a repair.
+      if (body.messages[0]?.content !== ADVERSARIAL_AUDIT_PROMPT) {
         proposalCount += 1;
         return bytesResponse(chatCompletion(JSON.stringify({ replacement: pairedSearch ? `export const value: string = "${proposalCount}";\n` : HONEST_REPLACEMENT })));
       }

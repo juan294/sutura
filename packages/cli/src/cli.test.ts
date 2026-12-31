@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   ContreeError,
+  NebiusApiError,
   completedTriageVerdict,
   createCompleteReplayBundleForTest,
   notRunTriageVerdict,
@@ -122,6 +123,18 @@ describe('runCli', () => {
       vi.unstubAllGlobals();
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it('names the next action when an audit stops because the provider removed a model', async () => {
+    const stderr: string[] = [];
+    const exitCode = await runCli([
+      'audit', '--case-dir', '/tmp/case', '--candidate-diff', '/tmp/fix.diff',
+      '--before-log', '/tmp/before.log', '--after-log', '/tmp/after.log', '--format', 'json',
+    ], { write: () => {}, writeError: (value) => stderr.push(value) }, {
+      audit: async () => { throw NebiusApiError.fromResponse(404, '{"error":{"code":"model_not_found","message":"The model does not exist."}}'); },
+    });
+    expect(exitCode).toBe(1);
+    expect(stderr.join('')).toMatch(/Update Sutura/u);
   });
 
   it('prints only reduced-assurance AuditFile JSON', async () => {

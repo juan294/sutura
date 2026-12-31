@@ -82,6 +82,8 @@ export {
   SUPER_REPAIR_PROVIDER_CONTRACT_VERSION,
   SuperRepairProviderContractCanaryError,
   runSuperRepairProviderContractCanary,
+  ServedModelsError,
+  verifyServedModels,
 } from './llm/provider-contract-canary.js';
 export {
   ClassificationError,

@@ -93,7 +93,7 @@ it('prices only exact catalog model and returned identity using the dated primar
   const quote = { role: 'super' as const, modelId: 'nvidia/Nemotron-3.5-Super-VL', profileId: 'fixed-v1', price: { input: 0.3, output: 0.9 } };
   vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: quote.modelId, usage: { inTok: 100, outTok: 10, reasoningTok: 2 } });
   await recorder.llm.chat('super', [], { quotedRoute: quote });
-  expect(result().evidence.costs.inference?.[0]).toMatchObject({ price: { inputPerMillionUsd: 0.3, outputPerMillionUsd: 0.9, asOf: '2026-10-31', source: 'https://tokenfactory.nebius.com/model-catalog.md' } });
+  expect(result().evidence.costs.inference?.[0]).toMatchObject({ price: { inputPerMillionUsd: 0.3, outputPerMillionUsd: 0.9, asOf: '2026-12-31', source: 'https://tokenfactory.nebius.com/model-catalog.md' } });
   expect(result().evidence.costs.inference?.[0]?.estimateUsd).toBeCloseTo(0.0000408, 12);
   vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: 'other-model', usage: { inTok: 100, outTok: 10, reasoningTok: 2 } });
   await recorder.llm.chat('super', [], { quotedRoute: quote });

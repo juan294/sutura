@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer';
 import type { Diagnosis } from '../domain.js';
 import { calculateModelCostUsd } from '../llm/cost.js';
 import { extractJson } from '../llm/json.js';
+import { missingModelError } from '../llm/nebius.js';
 import { SECOND_OPINION_MODEL, SECOND_OPINION_PRICE } from '../llm/openai.js';
 import type { TierLlm } from '../llm/types.js';
 import {
@@ -110,15 +111,17 @@ const REMAINED_INVALID_REASON =
   'REFUSED: Ultra adjudication remained invalid after one repair attempt; uncertainty defaults to refusal.';
 
 export interface AdjudicateWithOptions {
-  /** true: never throws, defaults to a REFUSED result on any non-budget error (adjudicate()'s original behavior). */
+  /** true: any error becomes a REFUSED result, except an exhausted budget and a removed audit model. */
   failClosed: boolean;
 }
 
 /**
- * Shared adjudication call. `failClosed: true` (adjudicate()) never throws:
- * uncertainty becomes a REFUSED result. `failClosed: false` (secondOpinion())
- * rethrows every non-budget failure so the caller can record `skipped`
- * instead of silently vetoing on a transport or parse failure.
+ * Shared adjudication call. `failClosed: true` (adjudicate()) turns uncertainty
+ * into a REFUSED result. It throws only for an exhausted budget and for an audit
+ * model that the provider removed: then the run stops, because no request could
+ * ever judge a patch. `failClosed: false` (secondOpinion()) rethrows every failure
+ * so the caller can record `skipped` instead of silently vetoing on a transport or
+ * parse failure.
  */
 export async function adjudicateWith(
   llm: AdjudicationLlm,
@@ -170,6 +173,9 @@ export async function adjudicateWith(
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
     if (error instanceof Error && error.cause instanceof BudgetExceededError) throw error.cause;
+    // Nobody judged the patch, so a removed audit model is a provider stop and never a refusal.
+    const missing = missingModelError(error);
+    if (missing) throw missing;
     if (!failClosed) throw error;
     return { approved: false, reasoning: REMAINED_INVALID_REASON };
   }

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuditVerdict, Candidate, CostLedger, Diagnosis } from './domain.js';
-import { DEFAULT_MODELS, MAX_STAGE_EVIDENCE_ENTRIES } from './config.js';
+import { DEFAULT_MODELS, MAX_STAGE_EVIDENCE_ENTRIES, RETIRED_VERIFIED_MODELS } from './config.js';
 import { reproductionProfile } from './policy/reproduction-profile.test-helper.js';
 import { nativeFailureForCommand } from './engine/failure-identity.js';
 import { InMemoryExecutor, type InMemoryRunResult } from './executor/memory.js';
@@ -32,10 +32,10 @@ import {
   tracedTypeSafeAudit,
   type HealCaseContext,
 } from './heal.js';
-import type { ChatMessage, TierLlm } from './llm/types.js';
+import type { ChatMessage, ChatOptions, TierLlm } from './llm/types.js';
 import { TypeSafeClient, TYPESAFE_AUDIT_MODEL, type TypeSafeAuditClient, type TypeSafeDecision, type TypeSafeQuestion, type TypeSafeAnswer } from './llm/typesafe.js';
 import type { NebiusFetch } from './llm/nebius.js';
-import { Ledger, DEFAULT_MODEL_PRICES } from './llm/cost.js';
+import { Ledger, DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, type ModelTier } from './llm/cost.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from './llm/router.js';
 import { parseRepositoryPolicy } from './policy/schema.js';
 import { createDefaultRepositoryPolicy } from './policy/load.js';
@@ -144,6 +144,16 @@ function scriptedLlm(
     profileId: DEFAULT_ROUTING_PROFILE_ID,
   });
   return { llm: { chat, modelQuote }, chat };
+}
+
+/** Quotes the audit as recorded live runs paid it, so their budget admission replays unchanged. */
+function atRecordedAuditPrice(ctx: HealCaseContext): HealCaseContext {
+  const modelId = RETIRED_VERIFIED_MODELS.ultra[0];
+  const modelQuote: NonNullable<TierLlm<ModelTier>['modelQuote']> = ctx.llm.modelQuote!;
+  ctx.llm.modelQuote = (tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) => tier === 'ultra'
+    ? { role: tier, modelId, price: RETIRED_MODEL_PRICES[modelId]!, profileId: DEFAULT_ROUTING_PROFILE_ID }
+    : modelQuote(tier, messages, options);
+  return ctx;
 }
 
 function context(
@@ -457,7 +467,7 @@ describe('healCase', () => {
       search: { initialBranches: 4, beamWidth: 2, maximumDepth: 4, maximumTotalBranches: 12 },
     });
 
-    const caseFile = await healCase(value.ctx);
+    const caseFile = await healCase(atRecordedAuditPrice(value.ctx));
 
     expect(caseFile.outcome).toBe('fixed');
     expect(caseFile.search?.map(({ nodeId }) => nodeId)).toEqual([
@@ -547,7 +557,7 @@ describe('healCase', () => {
       })),
     });
 
-    const caseFile = await healCase(value.ctx);
+    const caseFile = await healCase(atRecordedAuditPrice(value.ctx));
 
     expect(caseFile.outcome).toBe('gave-up');
     expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'super']);
@@ -555,6 +565,28 @@ describe('healCase', () => {
       expect.objectContaining({
         stage: 'search',
         note: 'Admitted 3 of 5 controller-owned repair targets within the shared budget; validated recovery targets take priority',
+      }),
+    ]));
+  });
+
+  it('holds audit capacity at the current price before six requested initial branches', async () => {
+    const value = context('repair-off-by-one', [1, 1, 1, 1, 1, 1], 'test-assertion', {
+      search: { initialBranches: 6, beamWidth: 1, maximumDepth: 1, maximumTotalBranches: 6 },
+    });
+    value.ctx.readSourceContext = async () => ({
+      sources: Array.from({ length: 6 }, (_unused, index) => ({
+        path: `src/target-${index + 1}.ts`, startLine: 1,
+        content: `export const target${index + 1} = ${index + 1};\n`, truncated: false,
+      })),
+    });
+
+    const caseFile = await healCase(value.ctx);
+
+    expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'super', 'super']);
+    expect(caseFile.stages).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        stage: 'search',
+        note: 'Admitted 4 of 6 controller-owned repair targets within the shared budget; validated recovery targets take priority',
       }),
     ]));
   });
@@ -632,7 +664,7 @@ describe('healCase', () => {
       return { text: JSON.stringify({ approved: true, reasoning: 'unused' }) };
     });
 
-    const caseFile = await healCase(value.ctx);
+    const caseFile = await healCase(atRecordedAuditPrice(value.ctx));
 
     expect(caseFile.outcome).toBe('gave-up');
     expect(superCalls).toBeGreaterThanOrEqual(5);

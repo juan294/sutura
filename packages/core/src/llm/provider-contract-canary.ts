@@ -10,7 +10,7 @@ import { runControlledRepairAttempt } from '../engine/repair-attempt.js';
 import { RepairBudget } from '../engine/repair-budget.js';
 import { InMemoryExecutor } from '../executor/memory.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
-import type { NebiusClientDependencies } from './nebius.js';
+import type { HttpResponse, NebiusClientDependencies } from './nebius.js';
 import { createTokenFactoryClient } from './token-factory.js';
 import type { LlmReply, TierLlm } from './types.js';
 
@@ -198,4 +198,39 @@ export async function runSuperRepairProviderContractCanary(
     latencyMs: reply.latencyMs,
     requestId: reply.requestId,
   };
+}
+
+export class ServedModelsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServedModelsError';
+  }
+}
+
+export interface ServedModelsDependencies {
+  fetch?: (input: string, init: { method: 'GET'; headers: Readonly<Record<string, string>> }) => Promise<HttpResponse>;
+}
+
+/**
+ * Free check that Token Factory still lists the default model of every role. The repair canary calls
+ * only the Super role, so it stayed green after Nebius removed the audit model on 2026-12-21.
+ */
+export async function verifyServedModels(
+  input: SuperRepairProviderContractCanaryInput,
+  dependencies: ServedModelsDependencies = {},
+): Promise<string[]> {
+  const apiKey = input.apiKey.trim();
+  if (!apiKey) throw new ServedModelsError('NEBIUS_API_KEY is required');
+  const response = await (dependencies.fetch ?? globalThis.fetch)(`${TOKEN_FACTORY_BASE_URL}models`, {
+    method: 'GET', headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!response.ok) throw new ServedModelsError(`Token Factory model list returned HTTP ${response.status}`);
+  const data = (await response.json() as { data?: unknown } | null)?.data;
+  const listed = new Set(Array.isArray(data) ? data.map((item: { id?: unknown } | null) => item?.id) : []);
+  if (listed.size === 0) throw new ServedModelsError('Token Factory model list is empty or has an unknown shape');
+  const missing = Object.entries(DEFAULT_MODELS).filter(([, model]) => !listed.has(model));
+  if (missing.length > 0) {
+    throw new ServedModelsError(`Token Factory no longer lists the default model for ${missing.map(([role, model]) => `${role}: ${model}`).join(', ')}`);
+  }
+  return [...new Set<string>(Object.values(DEFAULT_MODELS))].sort();
 }

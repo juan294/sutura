@@ -3,7 +3,7 @@
 The Case Lab is the public, signed-out demo of Sutura. A visitor selects one of
 five server-defined cases and receives a stable, readable result: the failed
 commit and CI evidence, the Nano diagnosis, the ConTree search tree, the Super
-candidates, the rejected patches and their reasons, the Ultra audit verdict,
+candidates, the rejected patches and their reasons, the audit verdict,
 the final outcome, cost and resource use, and links to the GitHub run, pull
 request or refusal report, and evidence.
 

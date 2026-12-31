@@ -52,7 +52,7 @@ export interface ActionVerificationContext {
   engineSha?: string;
   controllerStartedAt?: number;
 }
-export type ActionVerificationOutcome = Pick<ExternalVerificationResult, 'status'>;
+export type ActionVerificationOutcome = Pick<ExternalVerificationResult, 'status' | 'recovery'>;
 async function execute(inputs: ActionVerifyInputs, context: ActionVerificationContext): Promise<ActionVerificationOutcome> {
   const controllerStartedAt = context.controllerStartedAt ?? Date.now();
   const octokit = github.getOctokit(context.githubToken);
@@ -88,7 +88,7 @@ async function execute(inputs: ActionVerifyInputs, context: ActionVerificationCo
     await new DefaultArtifactClient().uploadArtifact(`sutura-verification-${context.runId}`, [file], root);
     await core.summary.addHeading('Sutura supplied patch verification').addCodeBlock(JSON.stringify({ status: result.status, blockingGate: result.verification.blockingGate, challengeAssurance: result.verification.challengeAssurance, sourceSha: inputs.sourceSha, policyBaseSha: inputs.policyBaseSha }, null, 2), 'json').write();
     core.setOutput('verification-status', result.status);
-    return { status: result.status };
+    return { status: result.status, ...(result.recovery === undefined ? {} : { recovery: result.recovery }) };
   }
   finally {
     await snapshot?.cleanup();

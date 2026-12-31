@@ -4,8 +4,28 @@
 
 ### Fixed
 
+- Repairs can be approved again. Nebius removed `nvidia/Nemotron-3-Ultra-550b-a55b` from Token Factory Serverless on 2026-12-21 without rerouting ([notice](https://docs.tokenfactory.nebius.com/model-deprecations-december-2026)). v0.5.3 asks that model to audit every candidate, reads the failed request as uncertainty, and so refuses every repair. The failure was safe, because no patch was approved. Every consumer of v0.5.3 or earlier must update to get repairs.
+- A model that the provider removed now stops a repair, `sutura audit` and the verification of a supplied patch as a failure, and the message names the next action. The recorded code is `model-unavailable`. This applies to the diagnosis, repair and audit models. Sutura sends no further model request in that run. Before, the run could end as a refused patch or as `gave-up`, which left the monitor green. Other audit failures still refuse the patch, and an optional second opinion is still skipped.
+- `model-nano`, `model-ultra`, `SUTURA_MODEL_NANO` and `SUTURA_MODEL_ULTRA` reject a removed model before any paid work and name the replacement. This closes the known issue recorded in 0.5.3.
 - A short ConTree fault no longer ends a run at once. Sutura repeats a status check that the gateway answers with HTTP 502, 503 or 504, up to eight times in a row and inside the existing time limit. It starts an image import again, with at most three attempts, when the request gets HTTP 502 or 503 or when the import ends with one of two known provider database errors. Each repeat is one line in the Action log. Commands, snapshots and uploads are never repeated, and a full provider disk still stops the run.
 - A preparation or reproduction command that reaches its own sandbox time limit (120 seconds by default) no longer ends the run with `Repair elapsedTimeSec budget is exhausted`. The controller stopped waiting at the exact limit, so the timed-out result that ConTree sends shortly after it never arrived. Sutura now receives that result with its output and cost. The monitor still fails, now with the terminal reason `sandbox-timeout` and the stage that was slow. In `sutura verify`, a baseline that reaches its limit is an infrastructure stop and no longer an exhausted budget.
+- The Case Lab reads results within fixed bounds, recovers a publication that did not finish, saves the request address before it dispatches, and recovers a lost dispatch reply without a second run. A live result is published only when one monitor run, its native checks and a strict replay agree.
+- The Placebo live operator observes a run again when GitHub answers 404 for a run it has just created. It never dispatches that run twice.
+- `sutura eval` restores interrupted ATIF exports: with `--force`, a failed export puts the previous output files back.
+- `sutura assess` reports an incomplete scan when it reaches its time limit, and no longer returns job decisions that assumed a complete scan.
+
+### Changed
+
+- FORCED BY THE SPONSOR'S MODEL REMOVAL: the Ultra role now defaults to `nvidia/Nemotron-3.5-Super-VL`, the replacement Nebius names, at its catalog price of USD 0.30 input and USD 0.90 output per million tokens (checked 2026-12-31; the removed model cost USD 1 and USD 3). The same model now writes a repair and audits it, in separate requests. The mechanical checks, the fresh suite rerun and the frozen challenges are unchanged. The optional OpenAI and TypeSafe services remain available as veto-only voices from another provider.
+- The lower audit price leaves more of an unchanged repair budget for the search. With the default limits, a run now starts up to four first repair attempts where three fit before.
+- Recorded replay still accepts runs that used the removed Ultra model and keeps the price they paid. One exception: a run that v0.5.3 captured after the removal, and that ended `refused` only because the model was missing, now replays as `model-unavailable`.
+- The provider canary first checks, without a paid request, that Token Factory still lists the default model of every role. The earlier canary called only the Super role, so it stayed green after the Ultra model was removed.
+- The Case Lab keeps verified public pages available offline and restores its live controls when the connection returns. Its audit section no longer names a model tier.
+- `sutura assess`, `sutura doctor` and the fleet history reports read each lockfile, check list and receipt once.
+- Updated runtime and development dependencies and pinned GitHub Actions, including `minimatch` 11.0.31 (development only) and `parse5` 8.1.1. Updated the cc-rpi workflow tooling to v3.0.1.
+- Added a local dependency-update triage tool for maintainers (`docs/deps-triage.md`). It does not run in the Action or the CLI.
+
+Retired guidance: none.
 
 ## [0.5.3] - 2026-12-09
 

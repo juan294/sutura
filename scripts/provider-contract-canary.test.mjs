@@ -11,19 +11,28 @@ const SHA = 'a'.repeat(40);
 test('provider contract canary writes SHA-bound evidence and refuses a dirty tree', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sutura-canary-'));
   const { runProviderContractCanary } = await import('./provider-contract-canary.mjs');
+  const calls = [];
   try {
     const output = await runProviderContractCanary({
       apiKey: 'test-key',
       outputDirectory: directory,
       now: () => Date.parse('2026-08-30T08:00:00.000Z'),
       git: (args) => args[0] === 'status' ? '' : SHA,
-      run: async () => ({ passed: true, model: 'test-model' }),
+      verifyModels: async ({ apiKey }) => { calls.push(`models:${apiKey}`); return ['test-model']; },
+      run: async () => { calls.push('run'); return { passed: true, model: 'test-model' }; },
     });
     const artifact = JSON.parse(await readFile(output.outputPath, 'utf8'));
     assert.equal(artifact.headSha, SHA);
     assert.equal(artifact.capturedAt, '2026-08-30T08:00:00.000Z');
     assert.equal(typeof artifact.contractVersion, 'string');
     assert.deepEqual(artifact.result, { passed: true, model: 'test-model' });
+    assert.deepEqual(artifact.servedModels, ['test-model']);
+    assert.deepEqual(calls, ['models:test-key', 'run'], 'the free model check runs before the paid request');
+    await assert.rejects(() => runProviderContractCanary({
+      apiKey: 'test-key', outputDirectory: directory, git: (args) => args[0] === 'status' ? '' : SHA,
+      verifyModels: async () => { throw new Error('no longer lists the default model'); },
+      run: async () => assert.fail('a removed model must stop the canary before the paid request'),
+    }), /no longer lists/u);
     await assert.rejects(() => runProviderContractCanary({
       apiKey: 'test-key', outputDirectory: directory,
       git: (args) => args[0] === 'status' ? ' M dirty.ts' : SHA,

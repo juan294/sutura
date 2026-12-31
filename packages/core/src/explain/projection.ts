@@ -19,6 +19,7 @@ const ACTIONS: Readonly<Record<string,string>> = Object.freeze({
   'review-repair-budget': 'Review the recorded budget limit and known or unknown charges before a new authorized attempt.',
   'review-exact-source': 'Review scoped access and the recorded exact failing source identity before a new authorized attempt.',
   'review-provider-capacity': 'Review the retained provider operation evidence and known or unknown charges with the account owner before another authorized attempt.',
+  'update-model': 'Update Sutura to a release with served models, or remove a model override that names a removed model, before a new authorized attempt.',
 });
 function fail(field: string): never { throw new Error(`Invalid case evidence ${field}; select an actual stable serialized case JSON file with supported evidence fields`); }
 function record(value: unknown, field: string): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) fail(field); return value as Record<string,unknown>; }
@@ -75,7 +76,7 @@ export function parseEvidenceCase(value: unknown): EvidenceProjection {
   if(source.diagnosis!==undefined){diagnosis=record(source.diagnosis,'diagnosis');if(typeof diagnosis.class!=='string'||!Object.hasOwn(FAILURE_TAXONOMY,diagnosis.class))fail('diagnosis.class');if(diagnosis.confidence!==undefined&&number(diagnosis.confidence,'diagnosis.confidence')>1)fail('diagnosis.confidence');
     const excerpt=text(diagnosis.errorExcerpt,'diagnosis.errorExcerpt');text(diagnosis.failingCmd,'diagnosis.failingCmd',4096);const signals=diagnosis.signals===undefined?[]:list(diagnosis.signals,'diagnosis.signals',64).map((v,i)=>text(v,`diagnosis.signals[${i}]`,4096));
     add(`${prefix}.diagnosis.errorExcerpt`,'diagnosis',excerpt);add(`${prefix}.diagnosis`,'diagnosis',{class:diagnosis.class,...(diagnosis.confidence===undefined?{}:{confidence:diagnosis.confidence}),failingCmd:diagnosis.failingCmd,signals});
-    for(const code of signals){if(code==='provider-disk-exhausted')add(`${prefix}.diagnosis.signals`,'recovery',code,'review-provider-capacity');if(code==='exact-source-unavailable')add(`${prefix}.diagnosis.signals`,'recovery',code,'review-exact-source');}
+    for(const code of signals){if(code==='provider-disk-exhausted')add(`${prefix}.diagnosis.signals`,'recovery',code,'review-provider-capacity');if(code==='exact-source-unavailable')add(`${prefix}.diagnosis.signals`,'recovery',code,'review-exact-source');if(code==='model-unavailable')add(`${prefix}.diagnosis.signals`,'recovery',code,'update-model');}
   }
   let policy:Record<string,unknown>|undefined;
   if(source.policy!==undefined){policy=record(source.policy,'policy');text(policy.baseRef,'policy.baseRef',256);const base=text(policy.baseSha,'policy.baseSha',64),policyId=text(policy.policySha,'policy.policySha',64);if(!SHA.test(base)&&!['local','unavailable'].includes(base))fail('policy.baseSha');if(!HASH.test(policyId)&&!['default','local','unavailable'].includes(policyId))fail('policy.policySha');add(`${prefix}.policy`,'policy',{baseRef:policy.baseRef,baseSha:base,policySha:policyId});}

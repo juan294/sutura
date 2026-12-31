@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   SUPER_REPAIR_PROVIDER_CONTRACT_VERSION,
   runSuperRepairProviderContractCanary,
+  verifyServedModels,
 } from '../packages/core/dist/index.js';
 
 function gitDefault(args) {
@@ -21,6 +22,8 @@ export async function runProviderContractCanary(options = {}) {
   }
   const headSha = git(['rev-parse', 'HEAD']);
   if (!/^[a-f0-9]{40}$/u.test(headSha)) throw new Error('Provider contract canary requires an exact HEAD SHA');
+  // Free, and first: a removed default model must stop the canary before the paid request.
+  const servedModels = await (options.verifyModels ?? verifyServedModels)({ apiKey });
   const run = options.run ?? runSuperRepairProviderContractCanary;
   const result = await run({ apiKey });
   const artifact = {
@@ -28,6 +31,7 @@ export async function runProviderContractCanary(options = {}) {
     contractVersion: SUPER_REPAIR_PROVIDER_CONTRACT_VERSION,
     headSha,
     capturedAt: new Date(options.now?.() ?? Date.now()).toISOString(),
+    servedModels,
     result,
   };
   const outputPath = resolve(options.outputDirectory ?? '.', `provider-contract-canary-${headSha}.json`);

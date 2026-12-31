@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ADVERSARIAL_AUDIT_PROMPT } from './audit/adjudicate.js';
 import { DEFAULT_MODELS } from './config.js';
 import { classifyMechanically, isCommandHeader } from './diagnose/classify.js';
 import type {
@@ -911,7 +912,9 @@ describe('orchestrate', () => {
         class: 'test-assertion', confidence: 0.99, signals: ['expected -1 to be 5'],
         failingCmd: 'pnpm --filter @sutura/core test', errorExcerpt: 'expected -1 to be 5',
       }));
-      if (body.model === DEFAULT_MODELS.super) {
+      // One model serves the Super and Ultra roles, so only the prompt tells an audit from a repair.
+      if (body.messages[0]?.content !== ADVERSARIAL_AUDIT_PROMPT) {
+        expect(body.model).toBe(DEFAULT_MODELS.super);
         const request = JSON.parse(body.messages.find(({ role }) => role === 'user')?.content ?? '{}') as {
           sources?: Array<{ path: string; endLine: number; editable: boolean; lines: Array<{ line: number; text: string }> }>;
           selectedTarget?: { path: string; startLine: number; endLine: number };

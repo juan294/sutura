@@ -3,7 +3,7 @@ import {
   RETIRED_VERIFIED_MODELS,
   TOKEN_FACTORY_BASE_URL,
 } from '../config.js';
-import { DEFAULT_MODEL_PRICES, type ModelTier } from './cost.js';
+import { DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, type ModelPrices, type ModelTier } from './cost.js';
 import {
   NebiusClient,
   type NebiusClientDependencies,
@@ -24,6 +24,11 @@ export interface TokenFactoryClientOptions {
 function verifiedModel(tier: ModelTier, model: string, recordedReplay: boolean): boolean {
   if (model === DEFAULT_MODELS[tier]) return true;
   return recordedReplay && (RETIRED_VERIFIED_MODELS[tier] as readonly string[]).includes(model);
+}
+
+function recordedPrices(models: Readonly<Record<ModelTier, string>>): ModelPrices {
+  const price = (tier: ModelTier) => RETIRED_MODEL_PRICES[models[tier]] ?? DEFAULT_MODEL_PRICES[tier];
+  return { nano: price('nano'), super: price('super'), ultra: price('ultra') };
 }
 
 export class TokenFactoryContractError extends Error {
@@ -64,7 +69,7 @@ export function createTokenFactoryClient(
     apiKey,
     baseUrl: TOKEN_FACTORY_BASE_URL,
     models,
-    prices: DEFAULT_MODEL_PRICES,
+    prices: recordedReplay ? recordedPrices(models) : DEFAULT_MODEL_PRICES,
     routingProfileId,
   }, dependencies);
 }
