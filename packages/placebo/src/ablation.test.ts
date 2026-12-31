@@ -18,10 +18,11 @@ const EXPERIMENT = {
   budgetProfileId: 'default-v1',
 } as const;
 
-/** In the order of MODEL_ABLATION_CANDIDATES: Lightning costs less. */
+/** In the order of MODEL_ABLATION_CANDIDATES: Lightning costs least. */
 const PRICES = [
   { inputUsdPerMillion: 1, outputUsdPerMillion: 2 },
   { inputUsdPerMillion: 2, outputUsdPerMillion: 4 },
+  { inputUsdPerMillion: 3, outputUsdPerMillion: 6 },
 ] as const;
 
 function cost(index: number): number {

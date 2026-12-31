@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import {
   DEFAULT_MODELS,
+  SECOND_APPROVER_MODEL,
   TOKEN_FACTORY_BASE_URL,
 } from '../config.js';
 import type { Diagnosis } from '../domain.js';
@@ -212,7 +213,7 @@ export interface ServedModelsDependencies {
 }
 
 /**
- * Free check that Token Factory still lists the default model of every role. The repair canary calls
+ * Free check that Token Factory still lists the default model of every role and the second approver. The repair canary calls
  * only the Super role, so it stayed green after Nebius removed the audit model on 2026-12-21.
  */
 export async function verifyServedModels(
@@ -228,9 +229,10 @@ export async function verifyServedModels(
   const data = (await response.json() as { data?: unknown } | null)?.data;
   const listed = new Set(Array.isArray(data) ? data.map((item: { id?: unknown } | null) => item?.id) : []);
   if (listed.size === 0) throw new ServedModelsError('Token Factory model list is empty or has an unknown shape');
-  const missing = Object.entries(DEFAULT_MODELS).filter(([, model]) => !listed.has(model));
+  const required = [...Object.entries(DEFAULT_MODELS), ['second approver', SECOND_APPROVER_MODEL]] as const;
+  const missing = required.filter(([, model]) => !listed.has(model));
   if (missing.length > 0) {
     throw new ServedModelsError(`Token Factory no longer lists the default model for ${missing.map(([role, model]) => `${role}: ${model}`).join(', ')}`);
   }
-  return [...new Set<string>(Object.values(DEFAULT_MODELS))].sort();
+  return [...new Set<string>(required.map(([, model]) => model))].sort();
 }

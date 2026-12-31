@@ -268,7 +268,7 @@ of five are eligible. Early all-failure and all-pass sequences stop after four;
 mixed sequences still use all five attempts.
 
 The exported model-ablation API builds a deterministic, hashed matrix for the
-Lightning and Super-VL candidates, the Nemotron models Token Factory serves. Every observation records the
+Lightning, Super-VL and DeepSeek V4 Pro, the default models of the three roles. Every observation records the
 requested role, actual model ID, case ID, prompt, schema, tool, and budget
 profile IDs, one verified Token Factory catalog price snapshot, token counts,
 latency, cost, outcome, schema validity, task success, false approval status,

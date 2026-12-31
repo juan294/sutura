@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adjudicate, secondOpinion } from './audit/adjudicate.js';
 import { auditOnly } from './audit-only.js';
 import { prepareRuntimeChallenges } from './challenges/runtime.js';
-import { DEFAULT_MODELS } from './config.js';
+import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS, SECOND_APPROVER_MODEL } from './config.js';
 import { InMemoryExecutor, type InMemoryRunResult } from './executor/memory.js';
 import type { Executor } from './executor/types.js';
 import { healCase, type HealLlm } from './heal.js';
@@ -72,10 +72,14 @@ describe('a model that the provider removed', () => {
     expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super']);
   });
 
-  it('stops the audit on the first request and on the repair request', async () => {
+  it('stops the audit when either approver is missing, and on the retry of a recorded run', async () => {
     await expect(adjudicate({ chat: async () => { throw removedModel(); } }, CONTEXT)).rejects.toMatchObject({ code: 'model-unavailable' });
+    await expect(adjudicate({
+      chat: async (_tier, _messages, options) => { if (options?.approver === 'second') throw removedModel(); return { text: '{"approved":true,"reasoning":"Repairs the cause."}' }; },
+    }, CONTEXT)).rejects.toMatchObject({ code: 'model-unavailable' });
     let calls = 0;
     await expect(adjudicate({
+      modelId: () => RETIRED_VERIFIED_MODELS.ultra[0],
       chat: async () => { if (calls++ === 0) return { text: 'not json' }; throw removedModel(); },
     }, CONTEXT)).rejects.toMatchObject({ code: 'model-unavailable' });
     expect(calls).toBe(2);
@@ -85,7 +89,7 @@ describe('a model that the provider removed', () => {
     await expect(adjudicate({ chat: async () => { throw new NebiusApiError('failed', 503, 'unavailable'); } }, CONTEXT))
       .resolves.toMatchObject({ approved: false, reasoning: expect.stringContaining('REFUSED') });
     await expect(adjudicate({ chat: async () => ({ text: '{"approved":false,"reasoning":"Weakens a test."}' }) }, CONTEXT))
-      .resolves.toEqual({ approved: false, reasoning: 'Weakens a test.' });
+      .resolves.toEqual({ approved: false, reasoning: `REFUSED by the first approver (${DEFAULT_MODELS.ultra}): Weakens a test.` });
     await expect(secondOpinion({ chat: async () => { throw removedModel(); } }, CONTEXT)).resolves.toMatchObject({ status: 'skipped' });
   });
 
@@ -103,7 +107,7 @@ describe('a model that the provider removed', () => {
     expect(stopped.verdict.reasoning).not.toContain('REFUSED');
     const refused = await evaluate(async () => ({ text: '{"approved":false,"reasoning":"Weakens a test."}' }));
     expect(refused.verification).toMatchObject({ status: 'failed', blockingGate: 'adjudication' });
-    expect(refused.verdict).toMatchObject({ approved: false, reasoning: 'FAILED: adjudication: audit-refused' });
+    expect(refused.verdict).toMatchObject({ approved: false, reasoning: `REFUSED by the first approver (${DEFAULT_MODELS.ultra}): Weakens a test.` });
   });
 
   it.each(['nano', 'ultra'])('stops an audit-only request without the %s model', async (missing) => {
@@ -117,9 +121,8 @@ describe('a model that the provider removed', () => {
 
   it.each<[string, { removed?: string[]; unavailable?: string[]; approve?: boolean; outcome?: string; timeEnds?: boolean }]>([
     ['a removed audit model stops the run', { removed: ['ultra'] }],
-    // The defaults since 2026-12-31: one model fills both roles, so the repair request fails first.
-    ['a removed shared repair and audit model stops the run', { removed: ['super', 'ultra'] }],
-    ['a removed model stops the run when its time also ends', { removed: ['super', 'ultra'], timeEnds: true }],
+    ['a removed repair model stops the run', { removed: ['super'] }],
+    ['a removed model stops the run when its time also ends', { removed: ['super'], timeEnds: true }],
     ['a removed diagnosis model stops the run', { removed: ['nano'] }],
     ['another provider failure still ends as gave-up', { unavailable: ['super'], outcome: 'gave-up' }],
     ['a real refusal still ends as refused', { approve: false, outcome: 'refused' }],
@@ -177,7 +180,7 @@ describe('verifyServedModels', () => {
   it('accepts the current defaults against the captured model list', async () => {
     const fetch = vi.fn().mockResolvedValue(http(200, JSON.stringify(MODEL_LIST.body)));
     await expect(verifyServedModels({ apiKey: 'test-key' }, { fetch })).resolves.toEqual(
-      [...new Set(Object.values(DEFAULT_MODELS))].sort());
+      [...Object.values(DEFAULT_MODELS), SECOND_APPROVER_MODEL].sort());
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]?.[0]).toBe('https://api.tokenfactory.nebius.com/v1/models');
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: 'GET' });
@@ -188,6 +191,9 @@ describe('verifyServedModels', () => {
     const without = { data: MODEL_LIST.body.data.filter(({ id }) => id !== DEFAULT_MODELS.ultra) };
     await expect(verifyServedModels({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(http(200, JSON.stringify(without))) }))
       .rejects.toThrow(new RegExp(`ultra: ${DEFAULT_MODELS.ultra.replace(/\./gu, '\\.')}`, 'u'));
+    const withoutSecond = { data: MODEL_LIST.body.data.filter(({ id }) => id !== SECOND_APPROVER_MODEL) };
+    await expect(verifyServedModels({ apiKey: 'test-key' }, { fetch: vi.fn().mockResolvedValue(http(200, JSON.stringify(withoutSecond))) }))
+      .rejects.toThrow(`second approver: ${SECOND_APPROVER_MODEL}`);
     expect(MODEL_LIST.body.data.map(({ id }) => id)).not.toContain('nvidia/Nemotron-3-Ultra-550b-a55b');
   });
 

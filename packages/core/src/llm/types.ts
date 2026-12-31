@@ -70,6 +70,8 @@ export interface ChatOptions {
   purpose?: RoutingPurpose;
   /** Quote reserved by the controller; stale decisions refuse before dispatch. */
   quotedRoute?: ModelRouteDecision;
+  /** Sends an audit to the second required approver instead of the model of the ultra role. */
+  approver?: 'second';
   maxTokens?: number;
   temperature?: number;
   topP?: number;

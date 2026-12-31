@@ -727,7 +727,7 @@ describe('recorded GitHub API orchestration E2E', () => {
       base: 'dogfood/sutura-v02-live-replay',
     })]);
     expect(api.comments).toHaveLength(1);
-    expect(llmCalls).toEqual(['nano', 'super', 'ultra']);
+    expect(llmCalls).toEqual(['nano', 'super', 'ultra', 'ultra']);
 
     const mutationCounts = {
       artifacts: artifact.uploads.length,

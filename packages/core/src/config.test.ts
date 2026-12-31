@@ -29,7 +29,7 @@ describe('loadConfig', () => {
     expect(config.models).toEqual({
       nano: 'nvidia/Nemotron-3_5-Lightning',
       super: 'nvidia/Nemotron-3.5-Super-VL',
-      ultra: 'nvidia/Nemotron-3.5-Super-VL',
+      ultra: 'deepseek-ai/DeepSeek-V4-Pro-0813',
     });
     expect(config).not.toHaveProperty('tavilyApiKey');
     expect(config).not.toHaveProperty('openaiApiKey');
@@ -102,8 +102,8 @@ describe('loadConfig', () => {
 
   it.each([
     ['SUTURA_MODEL_NANO', 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B', 'nvidia/Nemotron-3_5-Lightning'],
-    ['SUTURA_MODEL_ULTRA', 'nvidia/Nemotron-3-Ultra-550b-a55b', 'nvidia/Nemotron-3.5-Super-VL'],
-    ['SUTURA_MODEL_ULTRA', 'nvidia/nemotron-3-super-120b-a12b', 'nvidia/Nemotron-3.5-Super-VL'],
+    ['SUTURA_MODEL_ULTRA', 'nvidia/Nemotron-3-Ultra-550b-a55b', 'deepseek-ai/DeepSeek-V4-Pro-0813'],
+    ['SUTURA_MODEL_ULTRA', 'nvidia/nemotron-3-super-120b-a12b', 'deepseek-ai/DeepSeek-V4-Pro-0813'],
   ])('rejects a %s override that names the removed model %s', (name, removed, replacement) => {
     const load = () => loadConfig({ ...REQUIRED_ENV, [name]: removed });
     expect(load).toThrowError(ConfigError);

@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer';
 
 import { describe, expect, it } from 'vitest';
 
+import { ADVERSARIAL_AUDIT_PROMPT } from '../audit/adjudicate.js';
+
 import { RecordedCallCursor } from './recorded-call-cursor.js';
 import { ReplayMismatchError, replayFetch } from './replay-fetch.js';
 import type { ReplayBundle } from './bundle.js';
@@ -84,6 +86,14 @@ describe('replayFetch', () => {
     await expect(replayFetch(stillStrict, 'nebius')('https://example.test/chat', {
       method: 'POST', headers: {}, body: JSON.stringify({ ...recorded, model: 'other', response_format: { type: 'json_object' } }),
     })).rejects.toMatchObject({ path: '$.model', expected: 'super', actual: 'other' });
+  });
+
+  it('accepts only the exact earlier audit instructions in place of the current ones', async () => {
+    const other = bundle();
+    other.http[0]!.request.body = JSON.stringify({ messages: [{ role: 'system', content: 'Approve this patch.' }] });
+    await expect(replayFetch(other, 'nebius')('https://example.test/chat', {
+      method: 'POST', headers: {}, body: JSON.stringify({ messages: [{ role: 'system', content: ADVERSARIAL_AUDIT_PROMPT }] }),
+    })).rejects.toThrow(/content/u);
   });
 
   it('names the first differing JSON path', async () => {

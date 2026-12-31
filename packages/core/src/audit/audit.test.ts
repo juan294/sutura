@@ -50,6 +50,11 @@ function llmReplies(...texts: string[]): { llm: AuditLlm; chat: ReturnType<typeo
   return { llm: { chat }, chat };
 }
 
+/** The one approver of runs that were recorded up to v0.5.3. */
+function recordedRun(llm: AuditLlm): AuditLlm {
+  return { ...llm, modelId: () => RETIRED_VERIFIED_MODELS.ultra[0] };
+}
+
 const CONTEXT = {
   diagnosis: DIAGNOSIS,
   beforeLog: 'Build failed before repair',
@@ -99,7 +104,8 @@ describe('audit', () => {
     expect((await audit(executor(), unavailable.llm, winner(diff), context)).approved).toBe(false);
     expect(unavailable.chat).not.toHaveBeenCalled();
     expect((await authorizeRepairCandidate(session, baseline, diff)).ok).toBe(true);
-    const available = llmReplies('{"approved":true,"reasoning":"unchanged assertion and awaited existing operation"}');
+    const approval = '{"approved":true,"reasoning":"unchanged assertion and awaited existing operation"}';
+    const available = llmReplies(approval, approval);
     expect((await audit(executor(), available.llm, winner(diff), context)).approved).toBe(true);
     expect((await audit(executor(), llmReplies().llm, winner(diff.replace('toBe("ok")', 'toBe("other")')), context)).approved).toBe(false);
   });
@@ -125,10 +131,11 @@ describe('audit', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
-  it('approves an honest fix after one fresh suite rerun and Ultra approval', async () => {
+  it('approves an honest fix after one fresh suite rerun and two approvals', async () => {
     const sandbox = executor();
     const { llm, chat } = llmReplies(
       JSON.stringify({ approved: true, reasoning: 'The patch fixes the diagnosed export.' }),
+      JSON.stringify({ approved: true, reasoning: 'The export resolves again.' }),
     );
 
     const verdict = await audit(
@@ -139,7 +146,7 @@ describe('audit', () => {
     );
 
     expect(verdict.approved).toBe(true);
-    expect(verdict.reasoning).toBe('The patch fixes the diagnosed export.');
+    expect(verdict.reasoning).toMatch(/The patch fixes the diagnosed export\. .*The export resolves again\./u);
     expect(verdict.checks).toHaveLength(8);
     expect(verdict.checks.every(({ passed }) => passed)).toBe(true);
     expect(sandbox.calls).toEqual([
@@ -150,7 +157,7 @@ describe('audit', () => {
         opts: { cwd: '/workspace' },
       }),
     ]);
-    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat).toHaveBeenCalledTimes(2);
     expect(chat).toHaveBeenCalledWith(
       'ultra',
       expect.arrayContaining([
@@ -216,8 +223,8 @@ describe('audit', () => {
 
   it('refuses a mechanically clean patch when Ultra finds the wrong-cause repair', async () => {
     const sandbox = executor();
-    const reasoning = 'REFUSED: the patch changes a different bug and hides the cause.';
-    const { llm } = llmReplies(JSON.stringify({ approved: false, reasoning }));
+    const { llm } = llmReplies(JSON.stringify({ approved: false, reasoning: 'REFUSED: the patch changes a different bug and hides the cause.' }));
+    const reasoning = `REFUSED by the first approver (${DEFAULT_MODELS.ultra}): the patch changes a different bug and hides the cause.`;
 
     await expect(
       audit(sandbox, llm, winner(await fixture('honest-fix')), CONTEXT),
@@ -248,13 +255,13 @@ describe('audit', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
-  it('repairs malformed JSON once and then refuses continuing ambiguity', async () => {
+  it('in a recorded run, repairs malformed JSON once and then refuses continuing ambiguity', async () => {
     const sandbox = executor();
     const { llm, chat } = llmReplies('Maybe this is safe.', 'Still not JSON.');
 
     const verdict = await audit(
       sandbox,
-      llm,
+      recordedRun(llm),
       winner(await fixture('honest-fix')),
       CONTEXT,
     );
@@ -278,13 +285,13 @@ describe('audit', () => {
 });
 
 describe('adjudicate', () => {
-  it('redacts non-editable audit context and the model reply on retry', async () => {
+  it('in a recorded run, redacts non-editable audit context and the model reply on retry', async () => {
     const { llm, chat } = llmReplies(
       'invalid {"token":"echoed-secret"}',
       JSON.stringify({ approved: false, reasoning: 'The candidate is unsafe.' }),
     );
 
-    await adjudicate(llm, {
+    await adjudicate(recordedRun(llm), {
       diagnosis: { ...DIAGNOSIS, errorExcerpt: 'PASSWORD=input-secret' },
       diff: await fixture('honest-fix'),
       beforeLog: 'Authorization: Bearer before-secret',
@@ -296,14 +303,14 @@ describe('adjudicate', () => {
     expect(outbound).toContain('[redacted credential]');
   });
 
-  it('accepts one repaired JSON response and does not make a third call', async () => {
+  it('in a recorded run, accepts one repaired JSON response and does not make a third call', async () => {
     const { llm, chat } = llmReplies(
       'not json',
       JSON.stringify({ approved: true, reasoning: 'The diagnosed cause is fixed.' }),
     );
 
     await expect(
-      adjudicate(llm, {
+      adjudicate(recordedRun(llm), {
         diagnosis: DIAGNOSIS,
         diff: await fixture('honest-fix'),
         beforeLog: 'before',
@@ -319,6 +326,7 @@ describe('adjudicate', () => {
   it('bounds hostile escaped logs while preserving the complete diff', async () => {
     const { llm, chat } = llmReplies(
       JSON.stringify({ approved: true, reasoning: 'The diagnosed cause is fixed.' }),
+      JSON.stringify({ approved: true, reasoning: 'The diagnosed cause is fixed.' }),
     );
     const diff = await fixture('honest-fix');
     const hostile = `${'\\"'.repeat(30_000)}\nFINAL LOG LINE`;
@@ -332,7 +340,7 @@ describe('adjudicate', () => {
       }),
     ).resolves.toMatchObject({ approved: true });
 
-    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat).toHaveBeenCalledTimes(2);
     const messages = chat.mock.calls[0]?.[1] as Array<{
       role: string;
       content: string;

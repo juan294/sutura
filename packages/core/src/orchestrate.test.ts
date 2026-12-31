@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ADVERSARIAL_AUDIT_PROMPT } from './audit/adjudicate.js';
-import { DEFAULT_MODELS } from './config.js';
+import { DEFAULT_MODELS, SECOND_APPROVER_MODEL } from './config.js';
 import { classifyMechanically, isCommandHeader } from './diagnose/classify.js';
 import type {
   AuditVerdict,
@@ -722,7 +722,7 @@ describe('orchestrate', () => {
     const deniedEvidence = /src\/private|private\.ts|supersecret|runner-secret|workspace-secret|git-secret|spaced-secret|root-secret/u;
     expect(JSON.stringify(chat.mock.calls)).not.toMatch(deniedEvidence);
     expect(JSON.stringify(search.mock.calls)).not.toMatch(deniedEvidence);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra', 'ultra']);
     expect(search).toHaveBeenCalledOnce();
   });
 
@@ -781,7 +781,7 @@ describe('orchestrate', () => {
       caseFile,
       artifactUrl: expect.stringContaining('https://github.test/artifacts/'),
     }]);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra', 'ultra']);
     expect(runCalls(executor)).toHaveLength(8);
   });
 
@@ -912,7 +912,6 @@ describe('orchestrate', () => {
         class: 'test-assertion', confidence: 0.99, signals: ['expected -1 to be 5'],
         failingCmd: 'pnpm --filter @sutura/core test', errorExcerpt: 'expected -1 to be 5',
       }));
-      // One model serves the Super and Ultra roles, so only the prompt tells an audit from a repair.
       if (body.messages[0]?.content !== ADVERSARIAL_AUDIT_PROMPT) {
         expect(body.model).toBe(DEFAULT_MODELS.super);
         const request = JSON.parse(body.messages.find(({ role }) => role === 'user')?.content ?? '{}') as {
@@ -949,7 +948,7 @@ describe('orchestrate', () => {
           replacement: 'export function add(left: number, right: number): number {\n  return left + right;\n}\n',
         }));
       }
-      expect(body.model).toBe(DEFAULT_MODELS.ultra);
+      expect([DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]).toContain(body.model);
       const auditRequest = JSON.parse(body.messages.find(({ role }) => role === 'user')?.content ?? '{}') as {
         candidateDiff?: string;
       };
@@ -982,7 +981,7 @@ describe('orchestrate', () => {
     });
     expect(fetch.mock.calls.map(([, init]) =>
       JSON.parse((init as HttpRequestInit).body).model,
-    )).toEqual([DEFAULT_MODELS.nano, DEFAULT_MODELS.super, DEFAULT_MODELS.ultra]);
+    )).toEqual([DEFAULT_MODELS.nano, DEFAULT_MODELS.super, DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]);
   });
 
   it('publishes the same smallest held candidate that the audit approved', async () => {

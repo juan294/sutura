@@ -2,7 +2,7 @@ import { BudgetExceededError, type SecondOpinionReservation } from '../engine/re
 import { publicRepairReason } from '../engine/repair-model-call.js';
 import { Buffer } from 'node:buffer';
 
-import { RETIRED_VERIFIED_MODELS } from '../config.js';
+import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS, SECOND_APPROVER_MODEL } from '../config.js';
 import type { Diagnosis } from '../domain.js';
 import { calculateModelCostUsd } from '../llm/cost.js';
 import { extractJson } from '../llm/json.js';
@@ -57,13 +57,27 @@ const OPTIONS = {
   responseFormat: { type: 'json_object' as const },
 };
 
+export interface AuditContract {
+  /** Both approvers must approve. A recorded run had one approver, with one retry of an invalid answer. */
+  twoApprovers: boolean;
+  /** Output limit of one request, including hidden reasoning. */
+  maxTokens: number;
+  /** Request bytes for each reserved input token. */
+  bytesPerInputToken: number;
+}
+
 /**
- * Output limit of one audit request, including hidden reasoning. At 4,096 tokens some answers were
- * empty and counted as refusals (measured 2026-12-31). A retired model exists only in recorded runs,
- * which replay with the limit they used.
+ * At 4,096 tokens some answers were empty and counted as refusals. The smallest measured size of an
+ * input token was 3.26 bytes in 240 audits (both 2026-12-31). A denser request that costs more than
+ * its reservation still stops the run.
  */
-export function auditMaxTokens(modelId: string | undefined): number {
-  return modelId !== undefined && (RETIRED_VERIFIED_MODELS.ultra as readonly string[]).includes(modelId) ? 4_096 : 8_192;
+const LIVE_AUDIT: AuditContract = Object.freeze({ twoApprovers: true, maxTokens: 8_192, bytesPerInputToken: 3 });
+const RECORDED_AUDIT: AuditContract = Object.freeze({ twoApprovers: false, maxTokens: 4_096, bytesPerInputToken: 1 });
+
+/** A retired model exists only in recorded runs, which replay with the audit rules they used. */
+export function auditContract(modelId: string | undefined): AuditContract {
+  return modelId !== undefined && (RETIRED_VERIFIED_MODELS.ultra as readonly string[]).includes(modelId)
+    ? RECORDED_AUDIT : LIVE_AUDIT;
 }
 
 const BEFORE_LOG_BOUNDS = {
@@ -134,6 +148,8 @@ export interface AdjudicateWithOptions {
   failClosed: boolean;
   /** Output limit, including hidden reasoning. */
   maxTokens?: number;
+  /** One of the two required approvers. It gets one request, and an invalid answer is a refusal. */
+  approver?: 'first' | 'second';
 }
 
 /**
@@ -147,7 +163,7 @@ export interface AdjudicateWithOptions {
 export async function adjudicateWith(
   llm: AdjudicationLlm,
   context: AdjudicationContext,
-  { failClosed, maxTokens = OPTIONS.maxTokens }: AdjudicateWithOptions,
+  { failClosed, maxTokens = OPTIONS.maxTokens, approver }: AdjudicateWithOptions,
 ): Promise<AdjudicationResult> {
   let userContent: string | null;
   try {
@@ -163,6 +179,7 @@ export async function adjudicateWith(
   const options = {
     ...OPTIONS,
     maxTokens,
+    ...(approver === 'second' ? { approver } : {}),
     routing: {
       failureClass: context.diagnosis.class,
       diagnosisConfidence: context.diagnosis.confidence,
@@ -180,6 +197,7 @@ export async function adjudicateWith(
       options,
     );
 
+    if (approver !== undefined) return extractJson(initial, validateAdjudication);
     return await extractJson(initial, validateAdjudication, async (repairPrompt) =>
       llm.chat(
         'ultra',
@@ -207,7 +225,22 @@ export async function adjudicate(
   llm: AdjudicationLlm,
   context: AdjudicationContext,
 ): Promise<AdjudicationResult> {
-  return adjudicateWith(llm, context, { failClosed: true, maxTokens: auditMaxTokens(llm.modelId?.('ultra')) });
+  const firstModel = llm.modelId?.('ultra');
+  const { twoApprovers, maxTokens } = auditContract(firstModel);
+  if (!twoApprovers) return adjudicateWith(llm, context, { failClosed: true, maxTokens });
+  const reasons: string[] = [];
+  for (const approver of ['first', 'second'] as const) {
+    const name = `the ${approver} approver (${approver === 'first' ? firstModel ?? DEFAULT_MODELS.ultra : SECOND_APPROVER_MODEL})`;
+    const result = await adjudicateWith(llm, context, { failClosed: true, maxTokens, approver });
+    if (!result.approved) {
+      if (result.reasoning === CONTEXT_EXCEEDS_LIMIT_REASON) return result;
+      return { approved: false, reasoning: result.reasoning === REMAINED_INVALID_REASON
+        ? `REFUSED: ${name} gave no valid answer; uncertainty defaults to refusal.`
+        : `REFUSED by ${name}: ${result.reasoning.replace(/^REFUSED:?\s*/u, '')}` };
+    }
+    reasons.push(`Approved by ${name}: ${result.reasoning}`);
+  }
+  return { approved: true, reasoning: reasons.join(' ') };
 }
 
 export type SecondOpinionStatus = 'approved' | 'refused' | 'skipped';

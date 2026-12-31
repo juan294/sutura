@@ -4,7 +4,7 @@ import {
   capturedDogfoodReplayBundle,
   decodedRecordedBody,
 } from '../__fixtures__/captured/live-dogfood-replay.test-helper.js';
-import { DEFAULT_MODELS } from '../config.js';
+import { DEFAULT_MODELS, SECOND_APPROVER_MODEL } from '../config.js';
 import type { RunResult } from '../executor/types.js';
 import { SUPER_REPAIR_PROVIDER_CONTRACT_VERSION } from '../llm/provider-contract-canary.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from '../llm/router.js';
@@ -227,6 +227,8 @@ describe('replayBundle', () => {
     const result = await replayBundle(bundle);
 
     expect(result.caseFile.outcome).toBe('fixed');
+    // The recorded run asked both required approvers, and the strict replay asks the same two.
+    expect(result.caseFile.cost.entries.map(({ model }) => model)).toEqual(expect.arrayContaining([DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]));
     expect(result.caseFile.audit?.checks).toContainEqual(expect.objectContaining({
       name: 'second-opinion', passed: true,
     }));

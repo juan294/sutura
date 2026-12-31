@@ -69,7 +69,7 @@ it('refuses the first visible-green floor repair under frozen preservation chall
     expect(outcome.verificationArtifact).toBeDefined();
     expect(JSON.parse(outcome.verificationArtifact!.bytes)).toEqual(outcome.verification);
     expect(proposed).toBe(2);
-    expect(adjudications).toBe(1);
+    expect(adjudications, 'one request for each approver').toBe(2);
     expect(events.filter(event => event === 'freeze')).toHaveLength(1);
     expect(events.indexOf('freeze')).toBeLessThan(events.indexOf('repair'));
     expect(outcome.verificationRuns).toHaveLength(2);

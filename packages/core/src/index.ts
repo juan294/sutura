@@ -1,6 +1,7 @@
 export {
   ConfigError,
   DEFAULT_MODELS,
+  SECOND_APPROVER_MODEL,
   DEFAULT_TRIAGE_SANDBOX_SEC,
   MAX_RACE_CANDIDATES,
   MAX_STAGE_EVIDENCE_ENTRIES,
@@ -47,7 +48,7 @@ export {
   isPolicyPathMatched,
   policyAllowsSourceRead,
 } from './policy/evaluate.js';
-export { DEFAULT_MODEL_PRICES, Ledger, calculateModelCostUsd } from './llm/cost.js';
+export { DEFAULT_MODEL_PRICES, SECOND_APPROVER_PRICE, Ledger, calculateModelCostUsd } from './llm/cost.js';
 export { completedTriageVerdict, notRunTriageVerdict } from './engine/triage.js';
 export {
   DEFAULT_ROUTING_PROFILE_ID,

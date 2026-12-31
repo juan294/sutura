@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Executor, RunResult } from '../executor/types.js';
 import type { HealLlm } from '../heal.js';
-import { DEFAULT_MODEL_PRICES, DEFAULT_MODEL_PRICE_PROVENANCE, type ModelTier } from '../llm/cost.js';
-import { DEFAULT_MODELS } from '../config.js';
+import { DEFAULT_MODEL_PRICE_PROVENANCE, type ModelTier } from '../llm/cost.js';
+import { catalogPrice } from '../llm/token-factory.js';
 import type { ChatOptions, TierLlm } from '../llm/types.js';
 import type { PreparedRuntimeChallenges } from '../challenges/runtime.js';
 import type { ChallengeRunResult } from '../challenges/runner.js';
@@ -111,11 +111,10 @@ export class VerificationExecutionRecorder {
         if (requested !== null) this.models[modelIndex]!.returnedModel = modelId(reply.providerModel);
         if (requested !== null && reply.usage !== undefined &&
           [reply.usage.inTok, reply.usage.outTok, reply.usage.reasoningTok].every(value => Number.isSafeInteger(value) && value >= 0)) {
-          const catalogTier = (Object.keys(DEFAULT_MODELS) as ModelTier[]).find(role => DEFAULT_MODELS[role] === requested);
-          const catalogPrice = catalogTier === undefined ? undefined : DEFAULT_MODEL_PRICES[catalogTier];
-          const price = reply.providerModel === requested && catalogPrice !== undefined &&
-            quote?.price.input === catalogPrice.input && quote.price.output === catalogPrice.output
-            ? { inputPerMillionUsd: catalogPrice.input, outputPerMillionUsd: catalogPrice.output, ...DEFAULT_MODEL_PRICE_PROVENANCE } : null;
+          const listed = catalogPrice(requested);
+          const price = reply.providerModel === requested && listed !== undefined &&
+            quote?.price.input === listed.input && quote.price.output === listed.output
+            ? { inputPerMillionUsd: listed.input, outputPerMillionUsd: listed.output, ...DEFAULT_MODEL_PRICE_PROVENANCE } : null;
           this.inference.push({ modelIndex, inputTokens: reply.usage.inTok, outputTokens: reply.usage.outTok, reasoningTokens: reply.usage.reasoningTok,
             estimateUsd: price === null ? null : (reply.usage.inTok * price.inputPerMillionUsd +
               (reply.usage.outTok + reply.usage.reasoningTok) * price.outputPerMillionUsd) / 1_000_000, price });

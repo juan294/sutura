@@ -583,11 +583,11 @@ describe('healCase', () => {
 
     const caseFile = await healCase(value.ctx);
 
-    expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'super', 'super']);
+    expect(value.chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'super']);
     expect(caseFile.stages).toEqual(expect.arrayContaining([
       expect.objectContaining({
         stage: 'search',
-        note: 'Admitted 4 of 6 controller-owned repair targets within the shared budget; validated recovery targets take priority',
+        note: 'Admitted 3 of 6 controller-owned repair targets within the shared budget; validated recovery targets take priority',
       }),
     ]));
   });
@@ -845,7 +845,7 @@ describe('healCase', () => {
     );
     expect(applyParents).toHaveLength(2);
     expect(new Set(applyParents).size).toBe(1);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'ultra', 'ultra']);
     expect(JSON.stringify(caseFile.trace)).not.toContain('Math.round');
   });
 
@@ -920,7 +920,7 @@ describe('healCase', () => {
     );
     expect(applyParents).toHaveLength(2);
     expect(new Set(applyParents).size).toBe(1);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'ultra', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'super', 'ultra', 'ultra', 'ultra']);
     expect(caseFile.verificationRuns?.map(run=>run.verification.status)).toEqual(['failed','passed']);
   });
 
@@ -985,7 +985,7 @@ describe('healCase', () => {
     const alternativeMessages = chat.mock.calls[3]?.[1] as readonly ChatMessage[];
     expect(alternativeMessages.find(({ role }) => role === 'user')?.content)
       .toContain('"repeatedProposal":true');
-    expect(caseFile.trace?.filter(({ type }) => type === 'model-request')).toHaveLength(5);
+    expect(caseFile.trace?.filter(({ type }) => type === 'model-request')).toHaveLength(6);
     expect(executor.calls.filter((call) =>
       call.kind === 'run' && call.opts?.operationId?.startsWith('search-002-alt-'),
     )).toHaveLength(2);
@@ -1274,7 +1274,7 @@ describe('healCase', () => {
     expect(executor.calls.filter(({ kind }) => kind === 'run').every((call) =>
       call.kind !== 'run' || call.opts?.env === SUTURA_SANDBOX_ENV,
     )).toBe(true);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra', 'ultra']);
     expect(caseFile.trace?.map(({ type }) => type)).toEqual(expect.arrayContaining([
       'run-start',
       'model-request',

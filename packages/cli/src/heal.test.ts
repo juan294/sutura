@@ -260,7 +260,7 @@ describe('CLI runtime configuration and source boundaries', () => {
         llm: { chat }, cost: { entries: [], totalUsd: () => 0 },
       });
       expect(result).toMatchObject({ assurance: 'reduced', outcome: 'audit-approved' });
-      expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'nano', 'ultra']);
+      expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'nano', 'ultra', 'ultra']);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

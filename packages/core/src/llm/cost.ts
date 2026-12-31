@@ -1,5 +1,5 @@
 import type { CostLedger } from '../domain.js';
-import { DEFAULT_MODELS } from '../config.js';
+import type { DEFAULT_MODELS } from '../config.js';
 
 export type ModelTier = keyof typeof DEFAULT_MODELS;
 
@@ -24,8 +24,9 @@ export const DEFAULT_MODEL_PRICE_PROVENANCE = Object.freeze({
 export const DEFAULT_MODEL_PRICES: ModelPrices = {
   nano: { input: 0.06, output: 0.24 },
   super: { input: 0.3, output: 0.9 },
-  ultra: { input: 0.3, output: 0.9 },
+  ultra: { input: 1.32, output: 3.96 },
 };
+export const SECOND_APPROVER_PRICE: ModelPrice = Object.freeze({ input: 1.4, output: 4.4 });
 
 /**
  * Last catalog price of a removed model whose price differs from its role's current price. Replay

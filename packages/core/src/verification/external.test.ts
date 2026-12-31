@@ -46,7 +46,7 @@ it('executes a legitimate supplied patch through frozen challenges and full audi
   expect(result.status).toBe('verified-supplied-patch');
   expect(result.verification.challengeAssurance).toBe(true);
   expect(input.events.indexOf('model:super')).toBeLessThan(input.events.findIndex(x => x.includes('git apply')));
-  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super', 'ultra']);
+  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super', 'ultra', 'ultra']);
   expect(result.challenges?.observations).toHaveLength(4);
 });
 it('refuses a visible-green deceptive patch using preservation challenges', async () => {

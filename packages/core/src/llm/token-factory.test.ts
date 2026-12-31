@@ -73,8 +73,8 @@ describe('createTokenFactoryClient', () => {
     expect(RETIRED_VERIFIED_MODELS.super).toContain('nvidia/nemotron-3-super-120b-a12b');
   });
 
-  it('uses the Nebius-named replacement for the Ultra model removed on 2026-12-21', () => {
-    expect(DEFAULT_MODELS.ultra).toBe('nvidia/Nemotron-3.5-Super-VL');
+  it('does not use the Ultra model that Nebius removed on 2026-12-21', () => {
+    expect(DEFAULT_MODELS.ultra).toBe('deepseek-ai/DeepSeek-V4-Pro-0813');
     expect(RETIRED_VERIFIED_MODELS.ultra).toEqual(['nvidia/Nemotron-3-Ultra-550b-a55b']);
   });
 
@@ -85,7 +85,8 @@ describe('createTokenFactoryClient', () => {
     }, { fetch: vi.fn() }).modelQuote('ultra', []);
     expect(quote(true)).toMatchObject({ modelId: 'nvidia/Nemotron-3-Ultra-550b-a55b', price: { input: 1, output: 3 } });
     const current = createTokenFactoryClient({ apiKey: 'replay-only', recordedReplay: true }, { fetch: vi.fn() });
-    expect(current.modelQuote('ultra', []).price).toEqual({ input: 0.3, output: 0.9 });
+    expect(current.modelQuote('ultra', []).price).toEqual({ input: 1.32, output: 3.96 });
+    expect(current.modelQuote('ultra', [], { approver: 'second' })).toMatchObject({ modelId: 'zai-org/GLM-5.4', price: { input: 1.4, output: 4.4 } });
     expect(current.modelQuote('super', []).price).toEqual({ input: 0.3, output: 0.9 });
   });
 

@@ -1,3 +1,5 @@
+import { SECOND_APPROVER_MODEL } from '../config.js';
+import { SECOND_APPROVER_PRICE } from '../llm/cost.js';
 import { expect, it, vi } from 'vitest';
 import { InMemoryExecutor } from '../executor/memory.js';
 import type { HealLlm } from '../heal.js';
@@ -98,4 +100,12 @@ it('prices only exact catalog model and returned identity using the dated primar
   vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: 'other-model', usage: { inTok: 100, outTok: 10, reasoningTok: 2 } });
   await recorder.llm.chat('super', [], { quotedRoute: quote });
   expect(result().evidence.costs.inference?.[1]).toMatchObject({ estimateUsd: null, price: null });
+});
+it('prices the second approver with its own catalog price', async () => {
+  const { recorder, llm, result } = context();
+  const quote = { role: 'ultra' as const, modelId: SECOND_APPROVER_MODEL, profileId: 'fixed-v1', price: { ...SECOND_APPROVER_PRICE } };
+  vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: SECOND_APPROVER_MODEL, usage: { inTok: 100, outTok: 10, reasoningTok: 0 } });
+  await recorder.llm.chat('ultra', [], { approver: 'second', quotedRoute: quote });
+  expect(result().evidence.models[0]).toMatchObject({ purpose: 'adjudication', tier: 'ultra', requestedModel: SECOND_APPROVER_MODEL });
+  expect(result().evidence.costs.inference?.[0]?.estimateUsd).toBeCloseTo((100 * 1.4 + 10 * 4.4) / 1e6, 12);
 });

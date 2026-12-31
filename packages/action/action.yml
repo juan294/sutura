@@ -14,7 +14,7 @@ inputs:
     description: Numeric ID of the failed GitHub Actions workflow run.
     required: true
   nebius-api-key:
-    description: Nebius Token Factory API key for Nemotron inference.
+    description: Nebius Token Factory API key for model inference.
     required: false
   tavily-api-key:
     description: Optional Tavily API key for grounded dependency diagnosis.
@@ -146,7 +146,7 @@ inputs:
     description: Optional verified Nemotron repair model selector. Unsupported model IDs fail closed.
     required: false
   model-ultra:
-    description: Optional Nemotron adversarial-audit model override.
+    description: Optional override of the first approver (default DeepSeek V4 Pro). The second approver is always GLM-5.4, and both must approve.
     required: false
 
   verification-packet:

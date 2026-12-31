@@ -84,7 +84,7 @@ flowchart LR
   G2 --> H
   D -->|Branching use 3| I[Clean audit branch]
   H --> I
-  I --> J[Mechanical checks and Nemotron audit]
+  I --> J[Mechanical checks and two model approvals]
   J -->|Approved| K[Evidence-backed fix PR and HTML case file]
   J -->|Rejected| L[Refusal report]
 ```
@@ -114,18 +114,21 @@ workflow artifact.
 
 | Service                                  | Runtime role                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| NVIDIA Nemotron on Nebius Token Factory  | Nano classifies the failure, Super proposes repairs, and Ultra audits evidence that static checks cannot judge. These are roles: `nvidia/Nemotron-3_5-Lightning` serves Nano, and `nvidia/Nemotron-3.5-Super-VL` serves both Super and Ultra. This is the runtime model; nothing dilutes it.                                                                                                                                                                              |
-| GPT-6 Astra (optional second opinion)    | A different provider re-runs the same adversarial audit as a veto-only check when `OPENAI_API_KEY` is configured. It can only reject a Nemotron approval, never approve one; absent, failed, timed out, or over its own USD 0.30 budget, it is recorded `skipped` and the run proceeds on Nemotron alone.                                                                                                                                                                 |
-| TypeSafe Jev (optional calibrated audit) | A System One decision model answers the same adversarial question as a typed choice with calibrated probabilities when `TYPESAFE_API_KEY` is configured. It can only reject a Nemotron approval (P(green-wash) at or above 0.5 at confidence at or above 0.7), never approve one; uncertain, absent, failed, or over its own USD 0.02 budget, it is recorded and the run proceeds on the other gates. Thresholds were measured on 88 labeled Placebo diffs on 2026-09-17. |
+| NVIDIA Nemotron on Nebius Token Factory  | Diagnosis and repair. `nvidia/Nemotron-3_5-Lightning` classifies the failure (Nano role) and `nvidia/Nemotron-3.5-Super-VL` proposes repairs (Super role).
+| Two approvers on Nebius Token Factory    | `deepseek-ai/DeepSeek-V4-Pro-0813` and `zai-org/GLM-5.4` audit evidence that static checks cannot judge (Ultra role). Both must approve every repair. One refusal or one invalid answer refuses it.                                                                                                                                                                              |
+| GPT-6 Astra (optional second opinion)    | A different provider re-runs the same adversarial audit as a veto-only check when `OPENAI_API_KEY` is configured. It can only reject an approved repair, never approve one; absent, failed, timed out, or over its own USD 0.30 budget, it is recorded `skipped` and the run proceeds on the two approvers.                                                                                                                                                                 |
+| TypeSafe Jev (optional calibrated audit) | A System One decision model answers the same adversarial question as a typed choice with calibrated probabilities when `TYPESAFE_API_KEY` is configured. It can only reject an approved repair (P(green-wash) at or above 0.5 at confidence at or above 0.7), never approve one; uncertain, absent, failed, or over its own USD 0.02 budget, it is recorded and the run proceeds on the other gates. Thresholds were measured on 88 labeled Placebo diffs on 2026-09-17. |
 | Nebius ConTree Sandboxes                 | Prepares dependencies once, snapshots the filesystem, and runs isolated triage, adaptive search, and audit branches.                                                                                                                                                                                                                                                                                                                                                      |
 | Tavily                                   | Grounds upstream dependency diagnoses in release and migration sources. It is optional for non-upstream cases and for the benchmark ablation.                                                                                                                                                                                                                                                                                                                             |
 
-Nebius removed the separate Ultra model on 2026-12-21 and named Super-VL as its
-replacement, so the same model now writes a repair and audits it. The audit is a new
-request that receives the diagnosis, the diff and the test logs, not the repair
-conversation. The mechanical checks, the fresh suite rerun and any frozen challenges
-do not depend on a model's approval. For an audit voice from a different provider,
-configure one of the optional veto-only services in the table.
+Up to v0.5.3, one Nemotron model audited every repair. Nebius removed that model on
+2026-12-21 and named Super-VL as its replacement. Super-VL approved 4 of 12 new bad
+patches in a [test on 2026-12-31](docs/research/2026-12-31-approval-model-comparison.json).
+DeepSeek V4 Pro and GLM-5.4 each approved one, but not the same one, so Sutura now
+requires both. The test is small, and it does not prove that both can never be wrong.
+Neither approver writes repairs. Each gets the diagnosis, the diff and the test logs,
+not the repair conversation. The mechanical checks, the fresh suite rerun and any frozen
+challenges do not depend on a model's approval.
 
 The report identifies the model calls that actually occurred. Cost is reported
 as **inference cost** from the token ledger. Each entry keeps the abstract

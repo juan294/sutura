@@ -13,10 +13,11 @@ import {
 import { canonicalJson } from '@sutura/evaluation';
 
 export const MODEL_ABLATION_SCHEMA_VERSION = 'sutura-model-ablation-v1' as const;
-/** The Nemotron models Token Factory serves (2026-12-31); a removed model cannot be measured. */
+/** Each default model of a role (2026-12-31); a removed model cannot be measured. */
 export const MODEL_ABLATION_CANDIDATES = [
   'nvidia/Nemotron-3_5-Lightning',
   'nvidia/Nemotron-3.5-Super-VL',
+  'deepseek-ai/DeepSeek-V4-Pro-0813',
 ] as const;
 
 export interface ModelPriceSnapshot {

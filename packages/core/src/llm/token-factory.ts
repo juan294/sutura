@@ -1,9 +1,13 @@
 import {
   DEFAULT_MODELS,
   RETIRED_VERIFIED_MODELS,
+  SECOND_APPROVER_MODEL,
   TOKEN_FACTORY_BASE_URL,
 } from '../config.js';
-import { DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, type ModelPrices, type ModelTier } from './cost.js';
+import {
+  DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, SECOND_APPROVER_PRICE,
+  type ModelPrice, type ModelPrices, type ModelTier,
+} from './cost.js';
 import {
   NebiusClient,
   type NebiusClientDependencies,
@@ -29,6 +33,13 @@ function verifiedModel(tier: ModelTier, model: string, recordedReplay: boolean):
 function recordedPrices(models: Readonly<Record<ModelTier, string>>): ModelPrices {
   const price = (tier: ModelTier) => RETIRED_MODEL_PRICES[models[tier]] ?? DEFAULT_MODEL_PRICES[tier];
   return { nano: price('nano'), super: price('super'), ultra: price('ultra') };
+}
+
+/** Catalog price of a model that a default run requests. */
+export function catalogPrice(model: string): ModelPrice | undefined {
+  if (model === SECOND_APPROVER_MODEL) return SECOND_APPROVER_PRICE;
+  const role = (Object.keys(DEFAULT_MODELS) as ModelTier[]).find((tier) => DEFAULT_MODELS[tier] === model);
+  return role === undefined ? undefined : DEFAULT_MODEL_PRICES[role];
 }
 
 export class TokenFactoryContractError extends Error {

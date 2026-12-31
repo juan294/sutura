@@ -14,11 +14,18 @@ export const DEFAULT_MODELS = {
   // https://docs.tokenfactory.nebius.com/model-deprecations-november-2026 (checked 2026-10-31).
   nano: 'nvidia/Nemotron-3_5-Lightning',
   super: 'nvidia/Nemotron-3.5-Super-VL',
-  // 2026-12-21: Token Factory Serverless removed Nemotron-3-Ultra-550b-a55b without rerouting.
-  // Super-VL is the replacement Nebius names, so one model now fills the repair and audit roles:
+  // 2026-12-21: Token Factory Serverless removed Nemotron-3-Ultra-550b-a55b without rerouting:
   // https://docs.tokenfactory.nebius.com/model-deprecations-december-2026 (checked 2026-12-31).
-  ultra: 'nvidia/Nemotron-3.5-Super-VL',
+  // Nebius names Super-VL as the replacement, but it approved bad patches in two tests:
+  // docs/research/2026-12-31-approval-model-comparison.json.
+  ultra: 'deepseek-ai/DeepSeek-V4-Pro-0813',
 } as const;
+
+/**
+ * Every repair also needs the approval of this model. In the 2026-12-31 comparison the first and the
+ * second approver each accepted one bad patch, and no bad patch was accepted by both.
+ */
+export const SECOND_APPROVER_MODEL = 'zai-org/GLM-5.4';
 
 /**
  * Model contracts that were verified and used for recorded runs, but that Token Factory no
@@ -168,6 +175,12 @@ export function loadConfig(env: ConfigEnvironment): Config {
       `SUTURA_ROUTING_PROFILE must be ${DEFAULT_ROUTING_PROFILE_ID} or ${DEVELOPMENT_ROUTING_PROFILE_ID}`,
     );
   }
+  const auditModel = overridableModel(env, 'SUTURA_MODEL_ULTRA', 'ultra');
+  if (auditModel === SECOND_APPROVER_MODEL) {
+    throw new ConfigError(
+      `SUTURA_MODEL_ULTRA names ${SECOND_APPROVER_MODEL}, which is already the second approver. A repair needs the approval of two different models`,
+    );
+  }
   const config: Config = {
     nebiusApiKey: required(env, 'NEBIUS_API_KEY'),
     triageN: boundedPositiveInteger(
@@ -191,7 +204,7 @@ export function loadConfig(env: ConfigEnvironment): Config {
     models: {
       nano: overridableModel(env, 'SUTURA_MODEL_NANO', 'nano'),
       super: verifiedSuperModel(env),
-      ultra: overridableModel(env, 'SUTURA_MODEL_ULTRA', 'ultra'),
+      ultra: auditModel,
     },
     routingProfileId,
     maxOps: positiveInteger(env, 'SUTURA_MAX_OPS', 40),

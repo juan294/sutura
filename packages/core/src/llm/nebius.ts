@@ -1,5 +1,7 @@
+import { SECOND_APPROVER_MODEL } from '../config.js';
 import {
   Ledger,
+  SECOND_APPROVER_PRICE,
   type ModelPrices,
   type ModelTier,
 } from './cost.js';
@@ -422,7 +424,7 @@ export class NebiusClient {
         ])) as Record<ModelTier, number>,
       },
     };
-    return this.router.select({
+    const decision = this.router.select({
       requestedRole: tier,
       failureClass: options.routing?.failureClass ?? null,
       diagnosisConfidence: options.routing?.diagnosisConfidence ?? null,
@@ -432,6 +434,9 @@ export class NebiusClient {
       profileId: this.config.routingProfileId ?? DEFAULT_ROUTING_PROFILE_ID,
       ...(adaptive === undefined ? {} : { adaptive }),
     });
+    return options.approver === 'second'
+      ? { ...decision, modelId: SECOND_APPROVER_MODEL, price: { ...SECOND_APPROVER_PRICE } }
+      : decision;
   }
 
   async chat(
