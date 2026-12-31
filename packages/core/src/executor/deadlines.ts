@@ -18,7 +18,7 @@ export function preparationDeadlineExecutor(executor: Executor, startedAt: numbe
   const remaining = () => Math.max(0, 600 - (now() - startedAt) / 1000);
   const prefix = operationPrefix; let sequence = 0;
   const bounded: Executor = {
-    importImage: ref => withinRecoveryDeadline(remaining(), undefined, () => executor.importImage(ref)),
+    importImage: ref => withinRecoveryDeadline(remaining(), undefined, signal => executor.importImage(ref, signal)),
     snapshot: (dir, base, options) => withinRecoveryDeadline(remaining(), undefined, () => executor.snapshot(dir, base, options)),
     operationCapacity: () => executor.operationCapacity(), cancel: id => executor.cancel(id),
     run: async (parent, command, options) => {

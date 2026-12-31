@@ -4,7 +4,7 @@ The unpublished source candidate `5cd026be9dd962e94eb3e307d92ffb7af82e95f2` comp
 
 The synthetic Node subject contained 151,035,450 source bytes, including three 48 MiB files. Before repair, its arithmetic assertion failed and its large-file integrity assertion passed. The source repair changed only `page-count.js`, replacing `Math.floor(items / size) + 1` with `Math.ceil(items / size)`. Both frozen tests passed afterward, including length and SHA-256 checks for all three large files.
 
-The [chunk implementation](../../packages/core/src/executor/contree.ts#L265) uploaded archives of **50,340,864**, **50,334,208** and **50,379,776** bytes. Each extracted successfully, with networking disabled, using the preceding chunk's result image. The complete overlay manifest was attached to the first chunk. All 15 provider operations reached `SUCCESS`; no retry or second repair attempt was dispatched.
+The [chunk implementation](../../packages/core/src/executor/contree.ts#L296) uploaded archives of **50,340,864**, **50,334,208** and **50,379,776** bytes. Each extracted successfully, with networking disabled, using the preceding chunk's result image. The complete overlay manifest was attached to the first chunk. All 15 provider operations reached `SUCCESS`; no retry or second repair attempt was dispatched.
 
 Nemotron Nano, Super and Ultra made three calls, totaling **USD 0.005908** at the recorded token prices. Sandbox resource amounts remain raw diagnostic units, without an inferred billed-USD conversion. Optional OpenAI and TypeSafe auditors were not configured; Jev decision roles were off.
 

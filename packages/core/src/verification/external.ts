@@ -62,7 +62,7 @@ function preparationExecutor(executor: Executor, budget: RepairBudget): Executor
   const charged: Executor = {
     importImage: (ref) => {
       budget.reserveSandboxOperation();
-      return withinRecoveryDeadline(budget.remainingElapsedTimeSec(), undefined, () => executor.importImage(ref));
+      return withinRecoveryDeadline(budget.remainingElapsedTimeSec(), undefined, signal => executor.importImage(ref, signal));
     },
     snapshot: (dir, base, options) => {
       budget.reserveSandboxOperation();

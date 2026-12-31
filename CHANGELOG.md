@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A short ConTree fault no longer ends a run at once. Sutura repeats a status check that the gateway answers with HTTP 502, 503 or 504, up to eight times in a row and inside the existing time limit. It starts an image import again, with at most three attempts, when the request gets HTTP 502 or 503 or when the import ends with one of two known provider database errors. Each repeat is one line in the Action log. Commands, snapshots and uploads are never repeated, and a full provider disk still stops the run.
 - A preparation or reproduction command that reaches its own sandbox time limit (120 seconds by default) no longer ends the run with `Repair elapsedTimeSec budget is exhausted`. The controller stopped waiting at the exact limit, so the timed-out result that ConTree sends shortly after it never arrived. Sutura now receives that result with its output and cost. The monitor still fails, now with the terminal reason `sandbox-timeout` and the stage that was slow. In `sutura verify`, a baseline that reaches its limit is an infrastructure stop and no longer an exhausted budget.
 
 ## [0.5.3] - 2026-12-09

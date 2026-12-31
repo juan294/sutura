@@ -4,7 +4,7 @@ vi.mock('@actions/github', () => ({ getOctokit: () => ({ rest: { actions: { getW
 vi.mock('@actions/artifact', () => ({ DefaultArtifactClient: class {
     uploadArtifact = mocks.upload;
   } }));
-vi.mock('@actions/core', () => ({ setOutput: vi.fn(), summary: { addHeading: () => ({ addCodeBlock: () => ({ write: mocks.summary }) }) } }));
+vi.mock('@actions/core', () => ({ setOutput: vi.fn(), info: vi.fn(), summary: { addHeading: () => ({ addCodeBlock: () => ({ write: mocks.summary }) }) } }));
 vi.mock('./repository.js', () => ({ GitRepository: class {
     checkoutHead = mocks.checkout;
   } }));

@@ -227,6 +227,15 @@ and starts no repair work. `failing-stage` shows which command was slow.
 If the sandbox service does not report the stop within 15 seconds, the monitor
 fails with an error that names the sandbox operation and its limit.
 
+### A run stopped on a sandbox service error
+
+Sutura repeats status checks and image imports after a short service fault. The
+Action writes one log line for each repeat. An import can start up to three
+times, and the sandbox operation count does not include the repeats. The monitor
+fails if the fault continues. It also fails if the same fault hits a command, a snapshot or an
+upload. Sutura does not repeat those, because a lost answer does not prove that
+the work did not run. Wait for the next eligible failure.
+
 ### An upgrade would overwrite custom settings
 
 Use `upgrade --plan` to inspect minimal pin changes. Resolve the displayed three-way conflict while preserving intentional inputs and conditions, then review a fresh plan. `--force` cannot overwrite custom settings.

@@ -246,6 +246,7 @@ export async function runAction(
       token: config.contreeToken,
       project: config.contreeProject,
       maxOps: config.maxOps,
+      onRetry: core.info,
       ...(recorder
         ? { fetch: recordingContreeFetch(recorder, globalThis.fetch) }
         : {}),

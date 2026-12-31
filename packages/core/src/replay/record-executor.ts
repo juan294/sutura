@@ -27,8 +27,8 @@ export function recordingExecutor(
   };
 
   return {
-    importImage(ref) {
-      return record('importImage', [ref], () => executor.importImage(ref));
+    importImage(ref, signal) {
+      return record('importImage', [ref], () => executor.importImage(ref, signal));
     },
     snapshot(dir, base, options) {
       return record('snapshot', [dir, base, options], () =>

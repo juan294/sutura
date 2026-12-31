@@ -471,8 +471,8 @@ function sandboxOptions(opts?: RunOptions): RunOptions {
 export class AllowlistedExecutor implements Executor {
   constructor(private readonly delegate: Executor) {}
 
-  importImage(ref: string): Promise<ImageId> {
-    return this.delegate.importImage(ref);
+  importImage(ref: string, signal?: AbortSignal): Promise<ImageId> {
+    return this.delegate.importImage(ref, signal);
   }
 
   snapshot(

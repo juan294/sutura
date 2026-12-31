@@ -61,9 +61,9 @@ export class VerificationExecutionRecorder {
     this.mode = input.mode ?? 'local';
     const executor = input.executor;
     this.executor = {
-      importImage: async (ref) => {
+      importImage: async (ref, signal) => {
         this.sandboxTouched = true;
-        const imported = await executor.importImage(ref);
+        const imported = await executor.importImage(ref, signal);
         this.imageDigest = /@(sha256:[a-f0-9]{64})$/u.exec(ref)?.[1] ?? null;
         return imported;
       },

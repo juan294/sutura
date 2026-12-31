@@ -70,7 +70,8 @@ export interface RunResult {
 }
 
 export interface Executor {
-  importImage(ref: string): Promise<ImageId>;
+  /** An aborted signal prevents another attempt; it does not cancel an import that is running. */
+  importImage(ref: string, signal?: AbortSignal): Promise<ImageId>;
   snapshot(
     dir: string,
     base: ImageId,
