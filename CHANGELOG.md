@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-31
+
 ### Fixed
 
 - Repairs can be approved again. Nebius removed `nvidia/Nemotron-3-Ultra-550b-a55b` from Token Factory Serverless on 2026-12-21 without rerouting ([notice](https://docs.tokenfactory.nebius.com/model-deprecations-december-2026)). v0.5.3 asks that model to audit every candidate, reads the failed request as uncertainty, and so refuses every repair. The failure was safe, because no patch was approved. Every consumer of v0.5.3 or earlier must update to get repairs.
@@ -30,6 +32,13 @@
 - Added a local dependency-update triage tool for maintainers (`docs/deps-triage.md`). It does not run in the Action or the CLI.
 
 Retired guidance: none.
+
+The Case Lab shows its v0.5.3 evidence until the v0.5.4 release benchmark binds it.
+
+### Known issues
+
+- S4: a patch whose complete audit request is larger than 32,000 bytes is never approved. The longer audit instructions lower the largest patch by about 900 characters.
+- S4: no workflow tests Node 22 any more, although the packages declare `node >=22`.
 
 ## [0.5.3] - 2026-12-09
 

@@ -321,7 +321,7 @@ export {
   redactExternalText,
 } from './security/external-text.js';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 
 export type {
   HealCaseContext,
