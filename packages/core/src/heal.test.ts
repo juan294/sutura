@@ -35,7 +35,7 @@ import {
 import type { ChatMessage, ChatOptions, TierLlm } from './llm/types.js';
 import { TypeSafeClient, TYPESAFE_AUDIT_MODEL, type TypeSafeAuditClient, type TypeSafeDecision, type TypeSafeQuestion, type TypeSafeAnswer } from './llm/typesafe.js';
 import type { NebiusFetch } from './llm/nebius.js';
-import { Ledger, DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, type ModelTier } from './llm/cost.js';
+import { Ledger, DEFAULT_MODEL_PRICES, RECORDED_ULTRA_PRICE, type ModelTier } from './llm/cost.js';
 import { DEFAULT_ROUTING_PROFILE_ID } from './llm/router.js';
 import { parseRepositoryPolicy } from './policy/schema.js';
 import { createDefaultRepositoryPolicy } from './policy/load.js';
@@ -148,12 +148,12 @@ function scriptedLlm(
 
 /** Quotes the audit as recorded live runs paid it, so their budget admission replays unchanged. */
 function atRecordedAuditPrice(ctx: HealCaseContext): HealCaseContext {
+  ctx.llm = { ...ctx.llm, recordedAudit: true };
   const modelId = RETIRED_VERIFIED_MODELS.ultra[0];
   const modelQuote: NonNullable<TierLlm<ModelTier>['modelQuote']> = ctx.llm.modelQuote!;
   ctx.llm.modelQuote = (tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) => tier === 'ultra'
-    ? { role: tier, modelId, price: RETIRED_MODEL_PRICES[modelId]!, profileId: DEFAULT_ROUTING_PROFILE_ID }
+    ? { role: tier, modelId, price: RECORDED_ULTRA_PRICE, profileId: DEFAULT_ROUTING_PROFILE_ID }
     : modelQuote(tier, messages, options);
-  ctx.llm.modelId = (tier: ModelTier) => tier === 'ultra' ? modelId : DEFAULT_MODELS[tier];
   return ctx;
 }
 

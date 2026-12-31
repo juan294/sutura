@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -216,6 +218,16 @@ describe('replayBundle', () => {
     expect(result.caseFile.audit?.checks).toContainEqual(expect.objectContaining({ name: 'typesafe-audit', passed: true, metadata: expect.objectContaining({ status: 'approved' }) }));
     expect(result.caseFile.outcome).toBe('fixed');
   }, 30_000);
+
+  it.each(['default', 'override'])('replays an audit that v0.5.3 recorded with its %s audit model', async (name) => {
+    const bundle = JSON.parse(await readFile(new URL(`./__fixtures__/audit-path-v0.5.3-${name}.json`, import.meta.url), 'utf8')) as ReplayBundle;
+    expect(bundle.configuration.auditRules).toBeUndefined();
+    const { caseFile } = await replayBundle(bundle);
+    expect(caseFile.outcome).toBe('fixed');
+    expect(caseFile.cost.entries.map(({ model }) => model)).toContain(bundle.configuration.models.ultra);
+    expect(caseFile.cost.entries.map(({ model }) => model)).not.toContain(SECOND_APPROVER_MODEL);
+    await expect(replayBundle({ ...bundle, configuration: { ...bundle.configuration, auditRules: 'other' as never } })).rejects.toThrow(/auditRules/u);
+  });
 
   it('replays a bundle recorded with an openai second-opinion and a typesafe calibrated-audit exchange', async () => {
     const bundle = await createAuditPathReplayBundleForTest();

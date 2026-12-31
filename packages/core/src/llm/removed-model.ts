@@ -17,6 +17,7 @@ export function watchRemovedModel(
     llm: {
       ...(delegate.capacitySnapshot === undefined ? {} : { capacitySnapshot: () => delegate.capacitySnapshot!() }),
       ...(delegate.modelId === undefined ? {} : { modelId: (tier: ModelTier) => delegate.modelId!(tier) }),
+      ...(delegate.recordedAudit === undefined ? {} : { recordedAudit: delegate.recordedAudit }),
       ...(delegate.modelQuote === undefined ? {} : { modelQuote: (tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) => delegate.modelQuote!(tier, messages, options) }),
       async chat(tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) {
         if (removed) throw removed;

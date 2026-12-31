@@ -345,6 +345,7 @@ function tracedTierLlm<T extends TierLlm<ModelTier>>(llm: T, trace: TraceRecorde
   return {
     capacitySnapshot: () => delegate.capacitySnapshot?.(),
     modelId: (tier: ModelTier) => delegate.modelId?.(tier) ?? tier,
+    ...(delegate.recordedAudit === undefined ? {} : { recordedAudit: delegate.recordedAudit }),
     modelQuote: (tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) => {
       const quote = delegate.modelQuote?.(tier, messages, options);
       if (quote === undefined) throw new Error('Model routing quote is unavailable');

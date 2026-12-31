@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adjudicate, secondOpinion } from './audit/adjudicate.js';
 import { auditOnly } from './audit-only.js';
 import { prepareRuntimeChallenges } from './challenges/runtime.js';
-import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS, SECOND_APPROVER_MODEL } from './config.js';
+import { DEFAULT_MODELS, SECOND_APPROVER_MODEL } from './config.js';
 import { InMemoryExecutor, type InMemoryRunResult } from './executor/memory.js';
 import type { Executor } from './executor/types.js';
 import { healCase, type HealLlm } from './heal.js';
@@ -79,7 +79,7 @@ describe('a model that the provider removed', () => {
     }, CONTEXT)).rejects.toMatchObject({ code: 'model-unavailable' });
     let calls = 0;
     await expect(adjudicate({
-      modelId: () => RETIRED_VERIFIED_MODELS.ultra[0],
+      recordedAudit: true,
       chat: async () => { if (calls++ === 0) return { text: 'not json' }; throw removedModel(); },
     }, CONTEXT)).rejects.toMatchObject({ code: 'model-unavailable' });
     expect(calls).toBe(2);

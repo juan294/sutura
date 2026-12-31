@@ -5,7 +5,7 @@ import { canonicalJson } from '../replay/canonical-json.js';
 import type { AuditVerdict, Diagnosis, RaceResult } from '../domain.js';
 import type { Executor, ImageId, RunResult } from '../executor/types.js';
 import type { AuditLlm } from '../audit/audit.js';
-import { adjudicate, secondOpinion, type SecondOpinionBudget } from '../audit/adjudicate.js';
+import { adjudicate, auditContract, secondOpinion, type SecondOpinionBudget } from '../audit/adjudicate.js';
 import { typesafeAudit, type TypeSafeAuditBudget } from '../audit/typesafe-audit.js';
 import type { TypeSafeAuditClient } from '../llm/typesafe.js';
 import { runMechanicalChecks } from '../audit/mechanical.js';
@@ -115,9 +115,10 @@ export async function evaluateRuntimeCandidate(input: RuntimeCandidateInput): Pr
               decide: (state, questions, options) => withinRecoveryDeadline((input.remainingAdjudicationTimeSec ?? input.remainingTimeSec)!(), options?.signal,
                 signal => input.typesafeAudit!.decide(state, questions, { ...options, signal })),
             } : input.typesafeAudit;
-            const second = await secondOpinion(boundedSecond, adjudicationContext, input.secondOpinionBudget);
+            const { prompt } = auditContract(input.llm);
+            const second = await secondOpinion(boundedSecond, adjudicationContext, input.secondOpinionBudget, prompt);
             const third = await typesafeAudit(boundedThird, adjudicationContext, input.typesafeAuditBudget);
-            const { rows, vetoedBy } = vetoVoiceRows(second, third);
+            const { rows, vetoedBy } = vetoVoiceRows(second, third, prompt);
             const approved = result.approved && vetoedBy === undefined;
             verdict.checks.push({ name: 'llm-adjudication', passed: result.approved, evidence: result.reasoning }, ...rows);
             verdict.reasoning = approved || vetoedBy === undefined || !result.approved

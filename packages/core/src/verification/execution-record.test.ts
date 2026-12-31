@@ -109,3 +109,7 @@ it('prices the second approver with its own catalog price', async () => {
   expect(result().evidence.models[0]).toMatchObject({ purpose: 'adjudication', tier: 'ultra', requestedModel: SECOND_APPROVER_MODEL });
   expect(result().evidence.costs.inference?.[0]?.estimateUsd).toBeCloseTo((100 * 1.4 + 10 * 4.4) / 1e6, 12);
 });
+it('keeps the recorded audit rules of the client that it wraps', () => {
+  const { executor, llm } = context();
+  expect(new VerificationExecutionRecorder({ executor, llm: { ...llm, recordedAudit: true } }).llm.recordedAudit).toBe(true);
+});

@@ -8,7 +8,7 @@ import type { Diagnosis, RaceResult } from '../domain.js';
 import { InMemoryExecutor } from '../executor/memory.js';
 import { audit, type AuditLlm } from './audit.js';
 import { ADVERSARIAL_AUDIT_PROMPT, adjudicate } from './adjudicate.js';
-import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS } from '../config.js';
+import { DEFAULT_MODELS } from '../config.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
 import { authorizeRepairCandidate, createRepairAuthorizationSession, deriveRepairAuthorization } from '../engine/repair-authorization.js';
 
@@ -52,7 +52,7 @@ function llmReplies(...texts: string[]): { llm: AuditLlm; chat: ReturnType<typeo
 
 /** The one approver of runs that were recorded up to v0.5.3. */
 function recordedRun(llm: AuditLlm): AuditLlm {
-  return { ...llm, modelId: () => RETIRED_VERIFIED_MODELS.ultra[0] };
+  return { ...llm, recordedAudit: true };
 }
 
 const CONTEXT = {
@@ -74,13 +74,13 @@ describe('adversarial prompt', () => {
   });
 
   it('gives the audit model room to think, and a recorded run the limit it used', async () => {
-    const limit = async (modelId: string) => {
+    const limit = async (llm: Partial<AuditLlm>) => {
       const chat = vi.fn(async (...args: Parameters<AuditLlm['chat']>) => { void args; return { text: '{"approved":true,"reasoning":"Repairs the cause."}' }; });
-      await adjudicate({ chat, modelId: () => modelId }, { diagnosis: DIAGNOSIS, diff: '+a', beforeLog: 'failed', afterLog: 'passed' });
+      await adjudicate({ chat, ...llm }, { diagnosis: DIAGNOSIS, diff: '+a', beforeLog: 'failed', afterLog: 'passed' });
       return chat.mock.calls[0]?.[2]?.maxTokens;
     };
-    expect(await limit(DEFAULT_MODELS.ultra)).toBe(8_192);
-    expect(await limit(RETIRED_VERIFIED_MODELS.ultra[0])).toBe(4_096);
+    expect(await limit({})).toBe(8_192);
+    expect(await limit({ recordedAudit: true })).toBe(4_096);
   });
 
   it('names hidden failures, unneeded changes and changed caller contracts', () => {

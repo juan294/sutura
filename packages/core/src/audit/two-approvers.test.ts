@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_MODELS, loadConfig, RETIRED_VERIFIED_MODELS, SECOND_APPROVER_MODEL } from '../config.js';
+import { DEFAULT_MODELS, loadConfig, SECOND_APPROVER_MODEL } from '../config.js';
 import { reserveRecoveryAudit } from '../diagnose/hypotheses-budget.js';
 import { BudgetExceededError, RepairBudget } from '../engine/repair-budget.js';
 import type { Executor } from '../executor/types.js';
@@ -18,9 +20,9 @@ const yes = { approved: true, reasoning: 'Repairs the cause.' };
 const no = { approved: false, reasoning: 'Hides the failure.' };
 
 /** The production client against a recorded-shape provider; `answer` decides for each model. */
-function client(answer: (model: string) => object | string, models = { ...DEFAULT_MODELS } as Record<keyof typeof DEFAULT_MODELS, string>) {
-  const requests: { model: string; max_tokens: number; messages: unknown[] }[] = [];
-  const llm = createTokenFactoryClient({ apiKey: 'test-key', models, recordedReplay: true }, {
+function client(answer: (model: string) => object | string, recordedAudit = false, promptTokens = 1_000) {
+  const requests: { model: string; max_tokens: number; messages: { content: string }[] }[] = [];
+  const llm = createTokenFactoryClient({ apiKey: 'test-key', recordedReplay: true, recordedAudit }, {
     sleep: async () => {},
     fetch: async (_url, init) => {
       const request = JSON.parse(String(init?.body)) as (typeof requests)[number];
@@ -29,7 +31,7 @@ function client(answer: (model: string) => object | string, models = { ...DEFAUL
       return new Response(JSON.stringify({
         id: 'reply', model: request.model,
         choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: typeof value === 'string' ? value : JSON.stringify(value) } }],
-        usage: { prompt_tokens: 1_000, completion_tokens: 100 },
+        usage: { prompt_tokens: promptTokens, completion_tokens: 100 },
       }), { status: 200 });
     },
   });
@@ -78,11 +80,12 @@ describe('two required approvers', () => {
     expect(requests).toHaveLength(calls);
   });
 
-  it('replays a recorded run with the one approver and the retry that it used', async () => {
-    const { llm, models } = client(() => no, { ...DEFAULT_MODELS, ultra: RETIRED_VERIFIED_MODELS.ultra[0] });
+  it('replays a run up to v0.5.3 with its one approver, instructions and retry', async () => {
+    const { llm, models, requests } = client(() => no, true);
     expect(await adjudicate(llm, CONTEXT)).toEqual(no);
-    expect(models()).toEqual([RETIRED_VERIFIED_MODELS.ultra[0]]);
-    const unclear = client(() => 'unclear', { ...DEFAULT_MODELS, ultra: RETIRED_VERIFIED_MODELS.ultra[0] });
+    expect(models()).toEqual([DEFAULT_MODELS.ultra]);
+    expect(createHash('sha256').update(requests[0]!.messages[0]!.content).digest('hex')).toBe('c9c4f7e5dfa0a487252c0d7036917aa58053244dfeb715c0503bd7bc2c27b53a');
+    const unclear = client(() => 'unclear', true);
     expect((await adjudicate(unclear.llm, CONTEXT)).approved).toBe(false);
     expect(unclear.requests).toHaveLength(2);
   });
@@ -114,9 +117,23 @@ describe('budget of two approvers', () => {
     await expect(ports.llm.chat('ultra', [], { maxTokens: 8_192 })).rejects.toThrow(BudgetExceededError);
   });
 
-  it('keeps the reservation of a recorded run', () => {
-    const budget = new RepairBudget();
-    reserve(client(() => yes, { ...DEFAULT_MODELS, ultra: RETIRED_VERIFIED_MODELS.ultra[0] }).llm, budget);
+  it('stops the run, and refuses nothing, when an answer costs more than its reservation', async () => {
+    const { llm, requests } = client(() => yes, false, 30_000);
+    const ports = reserve(llm, new RepairBudget());
+    await expect(adjudicate(ports.llm, CONTEXT)).rejects.toThrow(BudgetExceededError);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('keeps 120 seconds free for the rerun and both answers', () => {
+    const budget = new RepairBudget({}, () => 0);
+    reserve(client(() => yes).llm, budget);
+    expect(budget.remainingElapsedTimeSec()).toBe(budget.limits.elapsedTimeSec - 120);
+  });
+
+  it('keeps the cost and time reservation of a run up to v0.5.3', () => {
+    const budget = new RepairBudget({}, () => 0);
+    reserve(client(() => yes, true).llm, budget);
     expect(budget.snapshot().inferenceCostUsd).toBeCloseTo(2 * (32_000 + 4_096 * 3) / 1e6, 6);
+    expect(budget.remainingElapsedTimeSec()).toBe(budget.limits.elapsedTimeSec - 60);
   });
 });

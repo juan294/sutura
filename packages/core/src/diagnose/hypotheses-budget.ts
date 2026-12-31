@@ -127,6 +127,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
   const llm: HealLlm = {
     ...(delegate.modelQuote ? { modelQuote: (...args: Parameters<NonNullable<typeof delegate.modelQuote>>) => delegate.modelQuote!(...args) } : {}),
     ...(delegate.modelId ? { modelId: (tier: ModelTier) => delegate.modelId!(tier) } : {}),
+    ...(delegate.recordedAudit === undefined ? {} : { recordedAudit: delegate.recordedAudit }),
     ...(delegate.capacitySnapshot ? { capacitySnapshot: () => delegate.capacitySnapshot!() } : {}),
     async chat(tier, messages: readonly ChatMessage[], options?: ChatOptions) {
       if (final && (!final.phase() || final.modelRemaining() <= 0)) throw new BudgetExceededError('elapsedTimeSec');
@@ -148,7 +149,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
         ...(options?.tools === undefined ? {} : { tools: options.tools }),
         ...(options?.toolChoice === undefined ? {} : { tool_choice: options.toolChoice }),
       }));
-      const audit = reservation && auditContract(delegate.modelId?.('ultra'));
+      const audit = reservation && auditContract(delegate);
       if (audit && (tier !== 'ultra' || bytes > AUDIT_REQUEST_BYTES || tokens > audit.maxTokens)) throw new BudgetExceededError('inferenceCostUsd');
       const selected = options?.quotedRoute ?? delegate.modelQuote?.(tier, messages, options);
       const quote = selected === undefined ? undefined : Object.freeze({ ...selected, price: Object.freeze({ ...selected.price }) });
@@ -169,14 +170,14 @@ export function budgetedRecoveryPorts(input: BudgetedPortsInput): { executor: Ex
 }
 
 export function reserveRecoveryAudit(input: BudgetedPortsInput & { policy: RepositoryPolicy; verificationAllowance?: VerificationAllowance }): RecoveryAuditPorts {
-  const audit = auditContract(input.llm.modelId?.('ultra'));
+  const audit = auditContract(input.llm);
   // Two requests: one for each approver, or the retry of the single approver in a recorded run.
   const auditCostUsd = [{}, audit.twoApprovers ? { approver: 'second' as const } : {}].reduce((sum, approver) => {
     const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: audit.maxTokens, ...approver });
     if (!quote) throw new Error('Audit model price quote is unavailable');
     return sum + modelReservationUsd(Math.ceil(AUDIT_REQUEST_BYTES / audit.bytesPerInputToken), audit.maxTokens, quote.price);
   }, 0);
-  const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: auditCostUsd, elapsedTimeSec: input.verificationAllowance ? 0 : 60 });
+  const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: auditCostUsd, elapsedTimeSec: input.verificationAllowance ? 0 : audit.reservedSec });
   let active = true;
   let phase: FinalVerificationPhase | undefined;
   const allowance = input.verificationAllowance;

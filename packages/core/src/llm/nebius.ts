@@ -29,6 +29,7 @@ export interface NebiusClientConfig {
   models: Readonly<Record<ModelTier, string>>;
   prices: ModelPrices;
   routingProfileId?: string;
+  recordedAudit?: boolean;
   selectionProfiles?: readonly ModelSelectionProfile[];
 }
 
@@ -359,6 +360,7 @@ export class NebiusResponseError extends Error {
 
 export class NebiusClient {
   readonly ledger: Ledger;
+  readonly recordedAudit: boolean;
   private latestCapacity: CapacitySnapshot | undefined;
 
   private readonly fetch: NebiusFetch;
@@ -381,6 +383,7 @@ export class NebiusClient {
     this.random = dependencies.random ?? Math.random;
     this.now = dependencies.now ?? Date.now;
     this.ledger = new Ledger(config.prices);
+    this.recordedAudit = config.recordedAudit === true;
     this.router = new ModelRouter(config.models, config.prices, config.selectionProfiles);
   }
 

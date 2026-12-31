@@ -5,8 +5,8 @@ import {
   TOKEN_FACTORY_BASE_URL,
 } from '../config.js';
 import {
-  DEFAULT_MODEL_PRICES, RETIRED_MODEL_PRICES, SECOND_APPROVER_PRICE,
-  type ModelPrice, type ModelPrices, type ModelTier,
+  DEFAULT_MODEL_PRICES, RECORDED_ULTRA_PRICE, SECOND_APPROVER_PRICE,
+  type ModelPrice, type ModelTier,
 } from './cost.js';
 import {
   NebiusClient,
@@ -23,16 +23,13 @@ export interface TokenFactoryClientOptions {
    * that a recorded run used. Never set this for a client that reaches the live provider.
    */
   recordedReplay?: boolean;
+  /** The replayed run is from v0.5.3 or earlier: one approver, and the older audit rules and price. */
+  recordedAudit?: boolean;
 }
 
 function verifiedModel(tier: ModelTier, model: string, recordedReplay: boolean): boolean {
   if (model === DEFAULT_MODELS[tier]) return true;
   return recordedReplay && (RETIRED_VERIFIED_MODELS[tier] as readonly string[]).includes(model);
-}
-
-function recordedPrices(models: Readonly<Record<ModelTier, string>>): ModelPrices {
-  const price = (tier: ModelTier) => RETIRED_MODEL_PRICES[models[tier]] ?? DEFAULT_MODEL_PRICES[tier];
-  return { nano: price('nano'), super: price('super'), ultra: price('ultra') };
 }
 
 /** Catalog price of a model that a default run requests. */
@@ -59,6 +56,7 @@ export function createTokenFactoryClient(
   }
   const models = options.models ?? DEFAULT_MODELS;
   const recordedReplay = options.recordedReplay === true;
+  const recordedAudit = recordedReplay && options.recordedAudit === true;
   if (!verifiedModel('super', models.super, recordedReplay)) {
     throw new TokenFactoryContractError(
       `Token Factory requires the verified Super model ${DEFAULT_MODELS.super}`,
@@ -80,7 +78,8 @@ export function createTokenFactoryClient(
     apiKey,
     baseUrl: TOKEN_FACTORY_BASE_URL,
     models,
-    prices: recordedReplay ? recordedPrices(models) : DEFAULT_MODEL_PRICES,
+    prices: recordedAudit ? { ...DEFAULT_MODEL_PRICES, ultra: RECORDED_ULTRA_PRICE } : DEFAULT_MODEL_PRICES,
     routingProfileId,
+    ...(recordedAudit ? { recordedAudit } : {}),
   }, dependencies);
 }

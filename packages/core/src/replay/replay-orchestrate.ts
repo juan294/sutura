@@ -127,6 +127,7 @@ export async function replayBundle(
     models: validated.configuration.models,
     routingProfileId: validated.configuration.routingProfileId,
     recordedReplay: true,
+    recordedAudit: validated.configuration.auditRules === undefined,
   }, { fetch: replayFetch(validated, 'nebius', httpCursor) });
   const tavily = new TavilyClient('replay-only', {
     fetch: replayFetch(validated, 'tavily', httpCursor),

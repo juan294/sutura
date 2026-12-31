@@ -1,7 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
 
-import { ADVERSARIAL_AUDIT_PROMPT, RECORDED_AUDIT_PROMPT_SHA256 } from '../audit/adjudicate.js';
 import type { NebiusFetch, HttpResponse } from '../llm/nebius.js';
 import type { TavilyFetch } from '../diagnose/tavily.js';
 import { canonicalJson, firstJsonDifference } from './canonical-json.js';
@@ -56,16 +54,6 @@ function comparableFormat(body: unknown): unknown {
   return { ...(body as Record<string, unknown>), response_format: { type: 'json' } };
 }
 
-/** The audit instructions changed after v0.5.3. A recorded audit is the same question in older words. */
-function comparableRequest(body: unknown): unknown {
-  const request = comparableFormat(body);
-  if (typeof request !== 'object' || request === null || !Array.isArray((request as { messages?: unknown }).messages)) return request;
-  const [system, ...rest] = (request as { messages: Array<{ role?: unknown; content?: unknown }> }).messages;
-  if (system?.role !== 'system' || typeof system.content !== 'string'
-    || createHash('sha256').update(system.content).digest('hex') !== RECORDED_AUDIT_PROMPT_SHA256) return request;
-  return { ...request, messages: [{ ...system, content: ADVERSARIAL_AUDIT_PROMPT }, ...rest] };
-}
-
 function assertRequest(
   exchange: RecordedHttpExchange,
   input: string,
@@ -87,8 +75,8 @@ function assertRequest(
       // Compare non-JSON bodies as text.
     }
   }
-  if (canonicalJson(comparableRequest(expected)) !== canonicalJson(comparableRequest(actual))) {
-    const difference = firstJsonDifference(comparableRequest(expected), comparableRequest(actual));
+  if (canonicalJson(comparableFormat(expected)) !== canonicalJson(comparableFormat(actual))) {
+    const difference = firstJsonDifference(comparableFormat(expected), comparableFormat(actual));
     throw new ReplayMismatchError(
       exchange.sequence,
       difference?.path ?? '$.body',

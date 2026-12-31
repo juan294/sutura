@@ -80,10 +80,12 @@ describe('createTokenFactoryClient', () => {
 
   it('replays a recorded Ultra run at the price that the run paid', () => {
     const models = { ...DEFAULT_MODELS, ultra: RETIRED_VERIFIED_MODELS.ultra[0] };
-    const quote = (recordedReplay: boolean) => createTokenFactoryClient({
-      apiKey: 'replay-only', models, recordedReplay,
+    const recorded = (ultra: string) => createTokenFactoryClient({
+      apiKey: 'replay-only', models: { ...models, ultra }, recordedReplay: true, recordedAudit: true,
     }, { fetch: vi.fn() }).modelQuote('ultra', []);
-    expect(quote(true)).toMatchObject({ modelId: 'nvidia/Nemotron-3-Ultra-550b-a55b', price: { input: 1, output: 3 } });
+    // Up to v0.5.3 the role had one price, also for a model that the user chose.
+    for (const ultra of [models.ultra, 'example/custom-audit-model']) expect(recorded(ultra)).toMatchObject({ modelId: ultra, price: { input: 1, output: 3 } });
+    expect(createTokenFactoryClient({ apiKey: 'live', recordedAudit: true }, { fetch: vi.fn() }).recordedAudit).toBe(false);
     const current = createTokenFactoryClient({ apiKey: 'replay-only', recordedReplay: true }, { fetch: vi.fn() });
     expect(current.modelQuote('ultra', []).price).toEqual({ input: 1.32, output: 3.96 });
     expect(current.modelQuote('ultra', [], { approver: 'second' })).toMatchObject({ modelId: 'zai-org/GLM-5.4', price: { input: 1.4, output: 4.4 } });

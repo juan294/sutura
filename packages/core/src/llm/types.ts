@@ -132,6 +132,8 @@ export type TierLlmReply = { text: string } & Partial<Omit<LlmReply, 'text'>>;
 export interface TierLlm<Tier extends ModelTier> {
   capacitySnapshot?(): CapacitySnapshot | undefined;
   modelId?(tier: Tier): string;
+  /** Replay of a run up to v0.5.3: its audit keeps the rules that it used. Never set it for a live client. */
+  readonly recordedAudit?: boolean;
   modelQuote?(
     tier: Tier,
     messages: readonly ChatMessage[],

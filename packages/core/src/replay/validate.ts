@@ -488,6 +488,9 @@ export function parseReplayBundle(value: unknown): ReplayBundle {
   if (config.auditPresentation !== undefined && config.auditPresentation !== 'typed-status-v1' && config.auditPresentation !== 'operation-id-v2') {
     throw new ReplayValidationError('bundle.configuration.auditPresentation', 'unknown presentation contract; use the original compatible bundle or regenerate a recording');
   }
+  if (config.auditRules !== undefined && config.auditRules !== 'two-approvers-v1') {
+    throw new ReplayValidationError('bundle.configuration.auditRules', 'unknown audit rules; replay this bundle with the Sutura version that recorded it');
+  }
   if (config.semantic !== undefined) {
     try {
       const semantic = object(config.semantic, 'bundle.configuration.semantic');

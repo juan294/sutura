@@ -28,13 +28,8 @@ export const DEFAULT_MODEL_PRICES: ModelPrices = {
 };
 export const SECOND_APPROVER_PRICE: ModelPrice = Object.freeze({ input: 1.4, output: 4.4 });
 
-/**
- * Last catalog price of a removed model whose price differs from its role's current price. Replay
- * needs it: a recorded run reserved and settled its budget at this price.
- */
-export const RETIRED_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
-  'nvidia/Nemotron-3-Ultra-550b-a55b': { input: 1, output: 3 },
-};
+/** Price of the Ultra role up to v0.5.3. A replayed run reserved and settled its budget at this price. */
+export const RECORDED_ULTRA_PRICE: ModelPrice = Object.freeze({ input: 1, output: 3 });
 
 const TOKENS_PER_MILLION = 1_000_000;
 const USD_DECIMAL_PLACES = 6;

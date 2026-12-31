@@ -93,6 +93,7 @@ export class VerificationExecutionRecorder {
     this.llm = {
       ...(delegate.capacitySnapshot === undefined ? {} : { capacitySnapshot: () => delegate.capacitySnapshot!() }),
       ...(delegate.modelId === undefined ? {} : { modelId: (tier) => delegate.modelId!(tier) }),
+      ...(delegate.recordedAudit === undefined ? {} : { recordedAudit: delegate.recordedAudit }),
       ...(delegate.modelQuote === undefined ? {} : { modelQuote: (tier, messages, options) => delegate.modelQuote!(tier, messages, options) }),
       async chat(tier, messages, options) {
         // Bound below to the recorder; preserved as a method for TierLlm typing.

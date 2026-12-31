@@ -5,8 +5,6 @@ import { typesafeAuditEvidence, type TypeSafeAuditResult } from './typesafe-audi
 
 export type VetoVoiceRow = AuditVerdict['checks'][number];
 
-const SECOND_OPINION_POLICY_HASH = createHash('sha256').update(ADVERSARIAL_AUDIT_PROMPT).digest('hex');
-
 /** The optional voice that actively refused, named the way the verdict reasoning attributes it. */
 export interface VetoedBy {
   label: 'second opinion' | 'calibrated audit';
@@ -28,6 +26,7 @@ export function secondOpinionEvidence(result: SecondOpinionResult): string {
 export function vetoVoiceRows(
   second: SecondOpinionResult,
   third: TypeSafeAuditResult,
+  prompt = ADVERSARIAL_AUDIT_PROMPT,
 ): { rows: VetoVoiceRow[]; vetoedBy: VetoedBy | undefined } {
   const voices = [
     { name: 'second-opinion' as const, label: 'second opinion' as const, result: second, evidence: secondOpinionEvidence(second) },
@@ -37,7 +36,7 @@ export function vetoVoiceRows(
     name, passed: result.status !== 'refused', evidence,
     ...(name === 'typesafe-audit'
       ? (third.metadata === undefined ? {} : { metadata: third.metadata })
-      : { metadata: { status: result.status, requestedModel: result.model, policyVersion: 'second-opinion-v1', policyHash: SECOND_OPINION_POLICY_HASH } }),
+      : { metadata: { status: result.status, requestedModel: result.model, policyVersion: 'second-opinion-v1', policyHash: createHash('sha256').update(prompt).digest('hex') } }),
   }));
   const vetoed = voices.find(({ result }) => result.status === 'refused');
   return {
