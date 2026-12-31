@@ -231,13 +231,15 @@ test('interrupted reservation stops the evaluation before any later sends', () =
 
 test('a reservation blocked at the deadline cannot overlap a later attempt or cause a late send', t => fixture(async ({ live, deps }) => {
  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
- let sends = 0, writes = 0, release;
+ let sends = 0, writes = 0, release, reached;
+ const blocked = new Promise(resolve => { reached = resolve; });
  const fetch = async () => { sends++; return response(); };
  const journalBoundary = { beforeCommit: async () => {
-  if (++writes === 1) await new Promise(resolve => { release = resolve; });
+  if (++writes === 1) await new Promise(resolve => { release = resolve; reached(); });
  } };
  const running = runJevEvaluation(live, { ...deps, fetch, journalBoundary });
- for (let round = 0; !release && round < 10_000; round++) await new Promise(setImmediate);
+ // Wait for the event itself. A limit on event-loop turns fails on a slow runner.
+ await Promise.race([blocked, running]);
  assert.equal(writes, 1);
  t.mock.timers.tick(5_000);
  await new Promise(setImmediate);
@@ -269,9 +271,11 @@ test('insufficient explicit cap records every missing answer with no network', (
 
 test('a hung provider reaches its deadline once, preserves pending disk state, and ignores late completion', t => fixture(async ({ live, file, deps }) => {
  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
- let calls = 0, finish;
- const running = runJevEvaluation(live, { ...deps, fetch: async () => { calls++; return new Promise(resolve => { finish = resolve; }); } });
- for (let round = 0; calls === 0 && round < 10_000; round++) await new Promise(setImmediate);
+ let calls = 0, finish, reached;
+ const sent = new Promise(resolve => { reached = resolve; });
+ const running = runJevEvaluation(live, { ...deps, fetch: async () => { calls++; return new Promise(resolve => { finish = resolve; reached(); }); } });
+ // If the evaluation ends before it sends, the race ends too and the count shows it.
+ await Promise.race([sent, running]);
  assert.equal(calls, 1);
  t.mock.timers.tick(5_000);
  const result = await running;
