@@ -8,6 +8,7 @@ import type { Diagnosis, RaceResult } from '../domain.js';
 import { InMemoryExecutor } from '../executor/memory.js';
 import { audit, type AuditLlm } from './audit.js';
 import { ADVERSARIAL_AUDIT_PROMPT, adjudicate } from './adjudicate.js';
+import { DEFAULT_MODELS, RETIRED_VERIFIED_MODELS } from '../config.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
 import { authorizeRepairCandidate, createRepairAuthorizationSession, deriveRepairAuthorization } from '../engine/repair-authorization.js';
 
@@ -65,6 +66,23 @@ describe('adversarial prompt', () => {
     expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/lint|vitest/i);
     expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/different bug/i);
     expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/default to refusal when uncertain/i);
+  });
+
+  it('gives the audit model room to think, and a recorded run the limit it used', async () => {
+    const limit = async (modelId: string) => {
+      const chat = vi.fn(async (...args: Parameters<AuditLlm['chat']>) => { void args; return { text: '{"approved":true,"reasoning":"Repairs the cause."}' }; });
+      await adjudicate({ chat, modelId: () => modelId }, { diagnosis: DIAGNOSIS, diff: '+a', beforeLog: 'failed', afterLog: 'passed' });
+      return chat.mock.calls[0]?.[2]?.maxTokens;
+    };
+    expect(await limit(DEFAULT_MODELS.ultra)).toBe(8_192);
+    expect(await limit(RETIRED_VERIFIED_MODELS.ultra[0])).toBe(4_096);
+  });
+
+  it('names hidden failures, unneeded changes and changed caller contracts', () => {
+    expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/hides? the failure/i);
+    expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/does not need, in any file/i);
+    expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/synchronous or asynchronous/i);
+    expect(ADVERSARIAL_AUDIT_PROMPT).toMatch(/even when every test passes/i);
   });
 });
 

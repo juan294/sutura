@@ -1,4 +1,5 @@
 import { consumeVerificationAllowance, verificationOperationPermit, type FinalVerificationPhase, type VerificationAllowance } from '../engine/verification-allowance.js';
+import { auditMaxTokens } from '../audit/adjudicate.js';
 import { randomUUID } from 'node:crypto';
 import { BudgetExceededError, type RepairBudget, type RepairCapacityReservation } from '../engine/repair-budget.js';
 import type { Executor, RunOptions } from '../executor/types.js';
@@ -10,7 +11,6 @@ import type { RepositoryPolicy } from '../policy/schema.js';
 // A bounded audit request is reserved before repair. Larger requests abstain;
 // no candidate or evidence is truncated to fit the reservation.
 const AUDIT_REQUEST_BYTES = 32_000;
-const AUDIT_OUTPUT_TOKENS = 4_096;
 export function modelReservationUsd(bytes: number, tokens: number, price: ModelPrice): number {
   if (![price.input, price.output].every((value) => Number.isFinite(value) && value >= 0)) throw new Error('Invalid model price quote');
   return Math.max(0.000001, Math.ceil((bytes * price.input + tokens * price.output)) / 1_000_000);
@@ -133,7 +133,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
       const signals = [input.signal, options?.signal].filter((value): value is AbortSignal => value !== undefined);
       const signal = signals.length ? AbortSignal.any(signals) : undefined;
       if (signal?.aborted) throw new Error('Recovery was cancelled');
-      const tokens = options?.maxTokens ?? AUDIT_OUTPUT_TOKENS;
+      const tokens = options?.maxTokens ?? 4_096;
       // Bound only provider-visible content. Routing state can contain cyclic
       // controller identities and must never be serialized or charged as text.
       // The fixed allowance covers provider envelope keys/model identifiers.
@@ -148,7 +148,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
         ...(options?.tools === undefined ? {} : { tools: options.tools }),
         ...(options?.toolChoice === undefined ? {} : { tool_choice: options.toolChoice }),
       }));
-      if (reservation && (tier !== 'ultra' || bytes > AUDIT_REQUEST_BYTES || tokens > AUDIT_OUTPUT_TOKENS)) throw new BudgetExceededError('inferenceCostUsd');
+      if (reservation && (tier !== 'ultra' || bytes > AUDIT_REQUEST_BYTES || tokens > auditMaxTokens(delegate.modelId?.('ultra')))) throw new BudgetExceededError('inferenceCostUsd');
       const selected = options?.quotedRoute ?? delegate.modelQuote?.(tier, messages, options);
       const quote = selected === undefined ? undefined : Object.freeze({ ...selected, price: Object.freeze({ ...selected.price }) });
       if (!quote) throw new Error('Model price quote is unavailable');
@@ -168,9 +168,9 @@ export function budgetedRecoveryPorts(input: BudgetedPortsInput): { executor: Ex
 }
 
 export function reserveRecoveryAudit(input: BudgetedPortsInput & { policy: RepositoryPolicy; verificationAllowance?: VerificationAllowance }): RecoveryAuditPorts {
-  const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: AUDIT_OUTPUT_TOKENS });
+  const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: auditMaxTokens(input.llm.modelId?.('ultra')) });
   if (!quote) throw new Error('Audit model price quote is unavailable');
-  const perTurn = modelReservationUsd(AUDIT_REQUEST_BYTES, AUDIT_OUTPUT_TOKENS, quote.price);
+  const perTurn = modelReservationUsd(AUDIT_REQUEST_BYTES, auditMaxTokens(quote.modelId), quote.price);
   const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: perTurn * 2, elapsedTimeSec: input.verificationAllowance ? 0 : 60 });
   let active = true;
   let phase: FinalVerificationPhase | undefined;

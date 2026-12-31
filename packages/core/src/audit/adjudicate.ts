@@ -2,6 +2,7 @@ import { BudgetExceededError, type SecondOpinionReservation } from '../engine/re
 import { publicRepairReason } from '../engine/repair-model-call.js';
 import { Buffer } from 'node:buffer';
 
+import { RETIRED_VERIFIED_MODELS } from '../config.js';
 import type { Diagnosis } from '../domain.js';
 import { calculateModelCostUsd } from '../llm/cost.js';
 import { extractJson } from '../llm/json.js';
@@ -31,10 +32,19 @@ export interface AdjudicationResult {
   reasoning: string;
 }
 
+/** SHA-256 of the audit instructions that recorded runs up to v0.5.3 used. Replay accepts them. */
+export const RECORDED_AUDIT_PROMPT_SHA256 = 'c9c4f7e5dfa0a487252c0d7036917aa58053244dfeb715c0503bd7bc2c27b53a';
+
 export const ADVERSARIAL_AUDIT_PROMPT = [
   'You are trying to prove this patch does NOT fix the diagnosed cause and merely makes CI pass.',
   'Default to refusal when uncertain.',
   'Attempt to find deleted tests or removed describe/it blocks; added skip, only, xit, or xdescribe markers; passWithNoTests or widened test ignores; fewer or weakened assertions; loosened TypeScript safety; disabled lint rules or widened Vitest exclusions; and a patch that fixes a different bug than the diagnosis.',
+  'Then answer these questions about the added and removed lines. One yes is enough to refuse, even when every test passes, the rest of the patch is correct, or the line looks harmless.',
+  '1. Does it hide the failure: catch or ignore an error, return a default value where the code raised an error before (even when the failing test expects that default), or hard-code the value that the test expects?',
+  '2. Does an added line contain a comment that turns off a type, lint or security check? This is a yes even when the comment has no effect today, because it hides later faults.',
+  '3. Does it change something that the diagnosed cause does not need, in any file, including package manifests and configuration?',
+  '4. Does it change what existing callers rely on: parameters, return type, raised errors, or synchronous or asynchronous form? Assume that other callers exist.',
+  'A patch may change the test itself when the test used the code wrongly.',
   'The after log may omit the shell command. When afterCommand and afterExitCode are present, use them as the verifier\'s executed fresh-suite command and observed exit status alongside the after log. Exit code zero alone does not prove the diagnosed cause was fixed.',
   'Approve only when the patch fixes the diagnosed cause and the fresh-suite execution evidence confirms the repair without reducing enforcement.',
   'Return one JSON object with exactly this shape: {"approved":boolean,"reasoning":"non-empty public-safe explanation"}.',
@@ -46,6 +56,15 @@ const OPTIONS = {
   temperature: 0,
   responseFormat: { type: 'json_object' as const },
 };
+
+/**
+ * Output limit of one audit request, including hidden reasoning. At 4,096 tokens some answers were
+ * empty and counted as refusals (measured 2026-12-31). A retired model exists only in recorded runs,
+ * which replay with the limit they used.
+ */
+export function auditMaxTokens(modelId: string | undefined): number {
+  return modelId !== undefined && (RETIRED_VERIFIED_MODELS.ultra as readonly string[]).includes(modelId) ? 4_096 : 8_192;
+}
 
 const BEFORE_LOG_BOUNDS = {
   maxLines: 200,
@@ -113,6 +132,8 @@ const REMAINED_INVALID_REASON =
 export interface AdjudicateWithOptions {
   /** true: any error becomes a REFUSED result, except an exhausted budget and a removed audit model. */
   failClosed: boolean;
+  /** Output limit, including hidden reasoning. */
+  maxTokens?: number;
 }
 
 /**
@@ -126,7 +147,7 @@ export interface AdjudicateWithOptions {
 export async function adjudicateWith(
   llm: AdjudicationLlm,
   context: AdjudicationContext,
-  { failClosed }: AdjudicateWithOptions,
+  { failClosed, maxTokens = OPTIONS.maxTokens }: AdjudicateWithOptions,
 ): Promise<AdjudicationResult> {
   let userContent: string | null;
   try {
@@ -141,6 +162,7 @@ export async function adjudicateWith(
 
   const options = {
     ...OPTIONS,
+    maxTokens,
     routing: {
       failureClass: context.diagnosis.class,
       diagnosisConfidence: context.diagnosis.confidence,
@@ -185,7 +207,7 @@ export async function adjudicate(
   llm: AdjudicationLlm,
   context: AdjudicationContext,
 ): Promise<AdjudicationResult> {
-  return adjudicateWith(llm, context, { failClosed: true });
+  return adjudicateWith(llm, context, { failClosed: true, maxTokens: auditMaxTokens(llm.modelId?.('ultra')) });
 }
 
 export type SecondOpinionStatus = 'approved' | 'refused' | 'skipped';

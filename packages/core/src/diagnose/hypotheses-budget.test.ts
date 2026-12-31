@@ -34,6 +34,12 @@ describe('shared recovery ports', () => {
     expect(input.chat).not.toHaveBeenCalled();
   });
 
+  it('holds two complete audit answers before repair work can spend the budget', () => {
+    const budget = new RepairBudget();
+    reserveRecoveryAudit({ ...setup(), budget, policy: createDefaultRepositoryPolicy() });
+    expect(budget.snapshot().inferenceCostUsd).toBeCloseTo(2 * (32_000 + 8_192) / 1_000_000, 6);
+  });
+
   it('charges initial model and each sandbox call before work, and settles actual costs', async () => {
     const input = setup(); const budget = new RepairBudget({ modelTurns: 1, sandboxOperations: 1 });
     const ports = budgetedRecoveryPorts({ ...input, budget });

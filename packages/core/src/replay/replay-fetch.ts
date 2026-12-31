@@ -1,5 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 
+import { ADVERSARIAL_AUDIT_PROMPT, RECORDED_AUDIT_PROMPT_SHA256 } from '../audit/adjudicate.js';
 import type { NebiusFetch, HttpResponse } from '../llm/nebius.js';
 import type { TavilyFetch } from '../diagnose/tavily.js';
 import { canonicalJson, firstJsonDifference } from './canonical-json.js';
@@ -47,11 +49,21 @@ function responseBytes(body: RecordedBody, sequence: number): Uint8Array {
  * recorded reply is the same provider answer to the same prompt, so the two
  * shapes compare as one request. Every other field still compares exactly.
  */
-function comparableRequest(body: unknown): unknown {
+function comparableFormat(body: unknown): unknown {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
   const format = (body as { response_format?: { type?: unknown } }).response_format;
   if (format?.type !== 'json_schema' && format?.type !== 'json_object') return body;
   return { ...(body as Record<string, unknown>), response_format: { type: 'json' } };
+}
+
+/** The audit instructions changed after v0.5.3. A recorded audit is the same question in older words. */
+function comparableRequest(body: unknown): unknown {
+  const request = comparableFormat(body);
+  if (typeof request !== 'object' || request === null || !Array.isArray((request as { messages?: unknown }).messages)) return request;
+  const [system, ...rest] = (request as { messages: Array<{ role?: unknown; content?: unknown }> }).messages;
+  if (system?.role !== 'system' || typeof system.content !== 'string'
+    || createHash('sha256').update(system.content).digest('hex') !== RECORDED_AUDIT_PROMPT_SHA256) return request;
+  return { ...request, messages: [{ ...system, content: ADVERSARIAL_AUDIT_PROMPT }, ...rest] };
 }
 
 function assertRequest(

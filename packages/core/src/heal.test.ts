@@ -153,6 +153,7 @@ function atRecordedAuditPrice(ctx: HealCaseContext): HealCaseContext {
   ctx.llm.modelQuote = (tier: ModelTier, messages: readonly ChatMessage[], options?: ChatOptions) => tier === 'ultra'
     ? { role: tier, modelId, price: RETIRED_MODEL_PRICES[modelId]!, profileId: DEFAULT_ROUTING_PROFILE_ID }
     : modelQuote(tier, messages, options);
+  ctx.llm.modelId = (tier: ModelTier) => tier === 'ultra' ? modelId : DEFAULT_MODELS[tier];
   return ctx;
 }
 
