@@ -574,7 +574,10 @@ export function preparationFailureCaseFile(
   command: string,
   result: RunResult,
 ): CaseFile {
-  const excerpt = sandboxFailureExcerpt(result);
+  const excerpt = [
+    result.processState?.timedOut ? 'The preparation command reached its sandbox time limit.' : '',
+    sandboxFailureExcerpt(result),
+  ].filter(Boolean).join('\n');
   return makeCaseFile(
     ctx,
     {

@@ -13,6 +13,7 @@ import { classifyMechanically } from '../diagnose/classify.js';
 import { budgetedRecoveryPorts, reserveRecoveryAudit, withinRecoveryDeadline } from '../diagnose/hypotheses-budget.js';
 import { BudgetExceededError, RepairBudget, type RepairBudgetOverrides } from '../engine/repair-budget.js';
 import type { Executor } from '../executor/types.js';
+import { runWithinCommandLimit } from '../executor/deadlines.js';
 import type { AuditLlm } from '../audit/audit.js';
 import type { TypeSafeAuditClient } from '../llm/typesafe.js';
 import { AllowlistedExecutor, type HealLlm } from '../heal.js';
@@ -71,9 +72,7 @@ function preparationExecutor(executor: Executor, budget: RepairBudget): Executor
     cancel: (id) => executor.cancel(id),
     run: (parent, command, options) => {
       budget.reserveSandboxOperation();
-      const operationId = `${prefix}-${++sequence}`;
-      const timeoutSec = Math.min(options?.timeoutSec ?? 120, budget.remainingElapsedTimeSec());
-      return withinRecoveryDeadline(timeoutSec, undefined, () => executor.run(parent, command, { ...options, operationId, timeoutSec }), () => executor.cancel(operationId));
+      return runWithinCommandLimit(executor, parent, command, { ...options, operationId: `${prefix}-${++sequence}` }, budget.remainingElapsedTimeSec());
     },
     runMany: async (parent, commands, options) => {
       const results = [];

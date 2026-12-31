@@ -86,6 +86,9 @@ export interface Executor {
   cancel(operationId: string): Promise<CancellationResult>;
 }
 
+/** The provider reports a command it stopped at `timeoutSec` shortly after that limit, never at it. */
+export const TIMEOUT_REPORT_GRACE_SEC = 15;
+
 /** Process termination and provider-operation completion are separate facts. */
 export function processCompletedNormally(result: { exitCode: number; processState?: ProcessState }): boolean {
   return result.exitCode >= 0 && result.processState?.timedOut !== true &&

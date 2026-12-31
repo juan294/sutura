@@ -212,6 +212,21 @@ failing test file; the case file's `Focused triage not applied:` note says why
 it did not. Sutura caches nothing between
 attempts, so the next run uses the new budget.
 
+### A run stopped because a sandbox command reached its time limit
+
+Preparation and reproduction commands have a default limit of 120 seconds each.
+When one reaches it, the monitor fails with `terminal-reason` `sandbox-timeout`
+and starts no repair work. `failing-stage` shows which command was slow.
+
+- `preparation`: the dependency install was too slow, often because of a slow
+  sandbox service. Wait for the next eligible failure.
+- `reproduction`: a stopped process cannot prove the original failure. Make that
+  CI step run fewer tests, or use a [reproduction profile](reproduction-profiles.md),
+  which allows a longer limit for supported Node test commands.
+
+If the sandbox service does not report the stop within 15 seconds, the monitor
+fails with an error that names the sandbox operation and its limit.
+
 ### An upgrade would overwrite custom settings
 
 Use `upgrade --plan` to inspect minimal pin changes. Resolve the displayed three-way conflict while preserving intentional inputs and conditions, then review a fresh plan. `--force` cannot overwrite custom settings.

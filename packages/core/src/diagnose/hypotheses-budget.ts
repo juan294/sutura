@@ -43,6 +43,14 @@ export interface RecoveryAuditPorts {
   finish(): void;
 }
 
+/** Keep the budget stop path while naming the command limit that fired. */
+export function commandLimitError(operationId: string, timeoutSec: number): BudgetExceededError {
+  return Object.assign(new BudgetExceededError('elapsedTimeSec'), {
+    message: `Sandbox operation ${operationId} exceeded its per-operation deadline of ${timeoutSec} seconds`,
+    operationId, timeoutSec,
+  });
+}
+
 /** Enforce a local deadline even if a provider ignores AbortSignal. */
 export async function withinRecoveryDeadline<T>(
   seconds: number,
@@ -102,12 +110,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
       const remaining = allocation?.remaining ?? input.budget.remainingElapsedTimeSec(reservation);
       const operationLimit = Math.min(options?.timeoutSec ?? 120, allocation?.maximum ?? Infinity);
       const seconds = Math.min(operationLimit, remaining);
-      // Preserve the same catch/stop path while naming the limit that fired.
-      const timeoutError = operationLimit < remaining
-        ? Object.assign(new BudgetExceededError('elapsedTimeSec'), {
-          message: `Sandbox operation ${operationId} exceeded its per-operation deadline of ${seconds} seconds`,
-          operationId, timeoutSec: seconds,
-        }) : undefined;
+      const timeoutError = operationLimit < remaining ? commandLimitError(operationId, seconds) : undefined;
       const permit = phase && !fullOperationStarted
         ? verificationOperationPermit(phase, parent, command, seconds) : undefined;
       if (phase) fullOperationStarted = true;

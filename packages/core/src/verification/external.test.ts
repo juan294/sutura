@@ -61,3 +61,20 @@ it('abstains before provider work if the audit budget cannot be reserved', async
   expect(result.status).toBe('insufficient');
   expect(input.executor.calls).toHaveLength(0);
 });
+
+it('reports a baseline command that reaches its own limit as an infrastructure stop, not an exhausted budget', async () => {
+  const input = await setup(true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    const run = vi.spyOn(input.executor, 'run').mockImplementation(async () => new Promise(resolve => {
+      setTimeout(() => resolve({ imageId: 'stopped', exitCode: -1, stdout: '', stderr: '', truncated: false, metrics: {}, processState: { timedOut: true, signal: 9 } }), 120_600);
+    }));
+    const pending = executeExternalVerification(input);
+    while (run.mock.calls.length === 0) await new Promise(resolve => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(120_600);
+    const result = await pending;
+    expect(result.status).toBe('infra-stop');
+    expect(result.reproduction.status).toBe('infra-stop');
+    expect(input.chat).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});

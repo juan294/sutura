@@ -1387,6 +1387,37 @@ describe('orchestrate', () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  it('reports a preparation command stopped at its time limit as a timeout', async () => {
+    const { ctx, github, chat } = context([]);
+    const executor = new InMemoryExecutor(() => ({ ...runResult(-1), stdout: 'Progress: resolved 812, downloaded 97', stderr: '',
+      processState: { timedOut: true, signal: 9 }, metrics: { wallTimeSec: 120.6 } }));
+    ctx.executor = executor;
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(caseFile).toMatchObject({ outcome: 'infra-stop',
+      diagnosis: { class: 'infra', signals: ['sandbox-preparation:failed'] } });
+    expect(caseFile.stages.at(-1)).toMatchObject({ stage: 'preparation', processState: { timedOut: true } });
+    expect(caseFile.diagnosis.errorExcerpt).toBe('The preparation command reached its sandbox time limit.\nProgress: resolved 812, downloaded 97');
+    expect(runCalls(executor)).toHaveLength(1);
+    expect(github.comments[0]?.body).toContain('The preparation command reached its sandbox time limit.');
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('stops without inference when the reproduction command reaches its time limit', async () => {
+    const { ctx, chat } = context([]);
+    let runs = 0;
+    const executor = new InMemoryExecutor(() => ++runs < 3 ? runResult(0) : { ...runResult(-1), processState: { timedOut: true, signal: 9 } });
+    ctx.executor = executor;
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(caseFile).toMatchObject({ outcome: 'gave-up', reproduction: { status: 'unavailable', reason: expect.stringContaining('timeout/signal evidence') } });
+    expect(caseFile.stages.at(-1)).toMatchObject({ stage: 'reproduction', processState: { timedOut: true } });
+    expect(runCalls(executor)).toHaveLength(3);
+    expect(chat).not.toHaveBeenCalled();
+  });
+
   it('grounds a web-helpful diagnosis between classification and triage', async () => {
     const buildRun: FailingWorkflowRun = {
       ...RUN,

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A preparation or reproduction command that reaches its own sandbox time limit (120 seconds by default) no longer ends the run with `Repair elapsedTimeSec budget is exhausted`. The controller stopped waiting at the exact limit, so the timed-out result that ConTree sends shortly after it never arrived. Sutura now receives that result with its output and cost. The monitor still fails, now with the terminal reason `sandbox-timeout` and the stage that was slow. In `sutura verify`, a baseline that reaches its limit is an infrastructure stop and no longer an exhausted budget.
+
 ## [0.5.3] - 2026-12-09
 
 ### Fixed

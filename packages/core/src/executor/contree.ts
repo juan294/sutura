@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { authorizedOperationTimeout } from '../engine/verification-allowance.js';
 
-import { processSucceeded, type ProcessState } from './types.js';
+import { processSucceeded, TIMEOUT_REPORT_GRACE_SEC, type ProcessState } from './types.js';
 
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -342,7 +342,7 @@ export class ContreeExecutor implements Executor {
     if (timeoutSec > 600 && !opts.verificationPermit) throw new ContreeError('Long operation authority is required');
     const pollTimeoutMs = opts.verificationPermit
       ? authorizedOperationTimeout(opts.verificationPermit, parent, cmd, timeoutSec)
-      : Math.min(this.operationTimeoutMs, timeoutSec * 1000 + 15_000);
+      : Math.min(this.operationTimeoutMs, (timeoutSec + TIMEOUT_REPORT_GRACE_SEC) * 1000);
     const body: SpawnBody = {
       image: parent,
       command: cmd,
