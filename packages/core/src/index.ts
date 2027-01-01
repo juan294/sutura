@@ -1,6 +1,7 @@
 export {
   ConfigError,
   DEFAULT_MODELS,
+  SECOND_APPROVER_MODEL,
   DEFAULT_TRIAGE_SANDBOX_SEC,
   MAX_RACE_CANDIDATES,
   MAX_STAGE_EVIDENCE_ENTRIES,
@@ -47,7 +48,7 @@ export {
   isPolicyPathMatched,
   policyAllowsSourceRead,
 } from './policy/evaluate.js';
-export { DEFAULT_MODEL_PRICES, Ledger, calculateModelCostUsd } from './llm/cost.js';
+export { DEFAULT_MODEL_PRICES, SECOND_APPROVER_PRICE, Ledger, calculateModelCostUsd } from './llm/cost.js';
 export { completedTriageVerdict, notRunTriageVerdict } from './engine/triage.js';
 export {
   DEFAULT_ROUTING_PROFILE_ID,
@@ -82,6 +83,8 @@ export {
   SUPER_REPAIR_PROVIDER_CONTRACT_VERSION,
   SuperRepairProviderContractCanaryError,
   runSuperRepairProviderContractCanary,
+  ServedModelsError,
+  verifyServedModels,
 } from './llm/provider-contract-canary.js';
 export {
   ClassificationError,
@@ -318,7 +321,7 @@ export {
   redactExternalText,
 } from './security/external-text.js';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 
 export type {
   HealCaseContext,
@@ -633,7 +636,7 @@ export { parseRuntimeCandidateEvidence, type RuntimeCandidateEvidence } from './
 
 export { executeExternalVerification, type ExternalVerificationInput, type ExternalVerificationResult } from './verification/external.js';
 
-export { assessJobSupport, ASSESSMENT_BOUNDS } from './incidents/assess.js';
+export { assessJobSupport, createJobSupportAssessor, ASSESSMENT_BOUNDS } from './incidents/assess.js';
 export { parseAssessmentWorkflow, extractAssessmentJobs, selectAssessmentMetadata, type AssessmentWorkflowJob } from './incidents/workflow-assessment.js';
 export { isPublicSnapshotPath } from './security/snapshot-inputs.js';
 export { compareFailureIdentity, nativeFailureForCommand, nativeExecutionCommand, type NativeFailureEvidence, type FailureIdentityEvidence } from './engine/failure-identity.js';

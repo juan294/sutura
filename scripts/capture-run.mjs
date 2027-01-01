@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { DEFAULT_MODELS } from '../packages/core/dist/index.js';
 import {
   completedReplayBoundaries,
   parseCapturedFixturesManifest,
@@ -170,11 +171,7 @@ function replayConfiguration() {
   return {
     triageN: 5,
     raceK: 3,
-    models: {
-      nano: 'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B',
-      super: 'nvidia/nemotron-3-super-120b-a12b',
-      ultra: 'nvidia/Nemotron-3-Ultra-550b-a55b',
-    },
+    models: { ...DEFAULT_MODELS },
     routingProfileId: 'production-baseline-v1',
     maxOps: 40,
   };

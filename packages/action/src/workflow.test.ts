@@ -19,7 +19,7 @@ describe('trusted Sutura workflow', () => {
     expect(workflow).toContain('checks: write');
     expect(workflow).toContain('contents: write');
     expect(workflow).toContain('pull-requests: write');
-    expect(workflow).toContain('actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510');
+    expect(workflow).toContain('actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e');
     expect(workflow).toContain('client-id: ${{ vars.SUTURA_APP_CLIENT_ID }}');
     expect(workflow).toContain('private-key: ${{ secrets.SUTURA_APP_PRIVATE_KEY }}');
     expect(workflow).toContain('permission-actions: read');

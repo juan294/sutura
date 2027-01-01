@@ -2,6 +2,7 @@ import { RETIRED_VERIFIED_MODELS } from '../config.js';
 import { BudgetExceededError } from '../engine/repair-budget.js';
 import type { Diagnosis, FailureClass } from '../domain.js';
 import { extractJson } from '../llm/json.js';
+import { missingModelError } from '../llm/nebius.js';
 import type { TierLlm } from '../llm/types.js';
 import { redactExternalMessages } from '../security/external-text.js';
 import { FAILURE_TAXONOMY, LOCAL_RELATIVE_MODULE_ERROR } from '../taxonomy.js';
@@ -261,6 +262,8 @@ export async function classify(
     reply = await llm.chat('nano', messages, options);
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
+    const missing = missingModelError(error);
+    if (missing) throw missing;
     throw new ClassificationError('Diagnosis model request failed');
   }
 
@@ -280,6 +283,8 @@ export async function classify(
   } catch (error) {
     if (error instanceof Error && error.cause instanceof BudgetExceededError) throw error.cause;
     if (error instanceof BudgetExceededError) throw error;
+    const missing = missingModelError(error);
+    if (missing) throw missing;
     throw new ClassificationError('Diagnosis model returned an invalid response');
   }
   const classAgrees = mechanical.class === model.class;

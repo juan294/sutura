@@ -112,7 +112,7 @@ export async function runAction(
         ...(action.verificationPacket ? { verificationPacket: action.verificationPacket, authorizeLongVerification: action.authorizeLongVerification!, callerRunId: Number(actionRunId) } : {}),
       });
       if (result.status !== 'verified-supplied-patch') {
-        dependencies.setFailed(`Sutura verification: ${result.status}`);
+        dependencies.setFailed(`Sutura verification: ${result.status}${result.recovery ? `. ${result.recovery.nextAction}` : ''}`);
       }
       return;
     }
@@ -246,6 +246,7 @@ export async function runAction(
       token: config.contreeToken,
       project: config.contreeProject,
       maxOps: config.maxOps,
+      onRetry: core.info,
       ...(recorder
         ? { fetch: recordingContreeFetch(recorder, globalThis.fetch) }
         : {}),
@@ -332,6 +333,6 @@ export async function runAction(
     core.setOutput('terminal-reason', recovery?.code ?? 'unexpected-exception');
     if (recovery) core.setOutput('failing-stage', recovery.stage);
     core.setOutput('next-action', recovery?.nextAction ?? 'Inspect the exact failed Action run and retained terminal diagnostics before a new authorized event.');
-    dependencies.setFailed(error instanceof Error ? error.message : String(error));
+    dependencies.setFailed(`${error instanceof Error ? error.message : String(error)}${recovery ? ` ${recovery.nextAction}` : ''}`);
   }
 }

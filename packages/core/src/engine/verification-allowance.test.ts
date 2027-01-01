@@ -106,7 +106,7 @@ it.each([false, true])('finishes full audit, adjudication and every policy deadl
   let now = 0; const calls: Array<{ image: string; command: string; seconds?: number }> = [];
   const executor: import('../executor/types.js').Executor = { importImage: async () => 'unused', snapshot: async () => 'unused', cancel: async operationId => ({ operationId, requested: false, terminal: 'succeeded' }), operationCapacity: () => ({ limit: 1, active: 0, available: 1 }), runMany: async () => [],
     run: async (image, command, options) => { calls.push({ image, command, ...(options?.timeoutSec === undefined ? {} : { seconds: options.timeoutSec }) }); if (calls.length === 1) now += exactFit ? 1_800_000 : 620_000; else if (exactFit) now += 120_000; return { imageId: 'result', exitCode: 0, stdout: 'passed', stderr: '', truncated: false, metrics: { wallTimeSec: calls.length === 1 ? 620 : 1 } }; } };
-  const llm: import('../heal.js').HealLlm = { modelQuote: tier => ({ role: tier, modelId: tier, profileId: 'fixed', price: { input: 1, output: 1 } }), chat: async () => { if (exactFit) now += 30_000; return { text: '{"approved":true,"reasoning":"The source fix preserves both assertions"}', usd: 0.001 }; } };
+  const llm: import('../heal.js').HealLlm = { modelQuote: tier => ({ role: tier, modelId: tier, profileId: 'fixed', price: { input: 1, output: 1 } }), chat: async () => { if (exactFit) now += 15_000; return { text: '{"approved":true,"reasoning":"The source fix preserves both assertions"}', usd: 0.001 }; } };
   const cap = await authorizeCliVerification({ packet: p, plan: resolved.plan, actual, operatorDigest: canonicalPacketDigest(p), reserveGrant: async () => {}, now: () => now });
   const budget = new RepairBudget({}, () => now);
   const ordinary = budgetedRecoveryPorts({ budget, executor, llm });
@@ -122,7 +122,7 @@ it.each([false, true])('finishes full audit, adjudication and every policy deadl
   expect(calls.slice(1).map(call => call.image)).toEqual(['baseline', 'candidate', 'baseline', 'candidate']);
   expect(calls.slice(1).map(call => call.seconds)).toEqual([120, 120, 120, 120]);
   expect(budget.snapshot().elapsedTimeSec).toBe(exactFit ? 2915 : 1210);
-  expect(budget.snapshot().modelTurns).toBe(2); // one spent plus the existing held turn; no extra pool
+  expect(budget.snapshot().modelTurns).toBe(2); // one for each approver; no extra pool
   await expect(ordinary.llm.chat('nano', [])).rejects.toThrow();
   await expect(ordinary.executor.run('candidate', 'search-again')).rejects.toThrow();
   expect(() => audit.beginFinalVerification!({ imageId: 'other', diffSha256: 'f'.repeat(64) })).toThrow();

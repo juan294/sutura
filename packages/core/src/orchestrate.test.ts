@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_MODELS } from './config.js';
+import { ADVERSARIAL_AUDIT_PROMPT } from './audit/adjudicate.js';
+import { DEFAULT_MODELS, SECOND_APPROVER_MODEL } from './config.js';
 import { classifyMechanically, isCommandHeader } from './diagnose/classify.js';
 import type {
   AuditVerdict,
@@ -721,7 +722,7 @@ describe('orchestrate', () => {
     const deniedEvidence = /src\/private|private\.ts|supersecret|runner-secret|workspace-secret|git-secret|spaced-secret|root-secret/u;
     expect(JSON.stringify(chat.mock.calls)).not.toMatch(deniedEvidence);
     expect(JSON.stringify(search.mock.calls)).not.toMatch(deniedEvidence);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra', 'ultra']);
     expect(search).toHaveBeenCalledOnce();
   });
 
@@ -780,7 +781,7 @@ describe('orchestrate', () => {
       caseFile,
       artifactUrl: expect.stringContaining('https://github.test/artifacts/'),
     }]);
-    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra']);
+    expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'super', 'ultra', 'ultra']);
     expect(runCalls(executor)).toHaveLength(8);
   });
 
@@ -911,7 +912,8 @@ describe('orchestrate', () => {
         class: 'test-assertion', confidence: 0.99, signals: ['expected -1 to be 5'],
         failingCmd: 'pnpm --filter @sutura/core test', errorExcerpt: 'expected -1 to be 5',
       }));
-      if (body.model === DEFAULT_MODELS.super) {
+      if (body.messages[0]?.content !== ADVERSARIAL_AUDIT_PROMPT) {
+        expect(body.model).toBe(DEFAULT_MODELS.super);
         const request = JSON.parse(body.messages.find(({ role }) => role === 'user')?.content ?? '{}') as {
           sources?: Array<{ path: string; endLine: number; editable: boolean; lines: Array<{ line: number; text: string }> }>;
           selectedTarget?: { path: string; startLine: number; endLine: number };
@@ -946,7 +948,7 @@ describe('orchestrate', () => {
           replacement: 'export function add(left: number, right: number): number {\n  return left + right;\n}\n',
         }));
       }
-      expect(body.model).toBe(DEFAULT_MODELS.ultra);
+      expect([DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]).toContain(body.model);
       const auditRequest = JSON.parse(body.messages.find(({ role }) => role === 'user')?.content ?? '{}') as {
         candidateDiff?: string;
       };
@@ -979,7 +981,7 @@ describe('orchestrate', () => {
     });
     expect(fetch.mock.calls.map(([, init]) =>
       JSON.parse((init as HttpRequestInit).body).model,
-    )).toEqual([DEFAULT_MODELS.nano, DEFAULT_MODELS.super, DEFAULT_MODELS.ultra]);
+    )).toEqual([DEFAULT_MODELS.nano, DEFAULT_MODELS.super, DEFAULT_MODELS.ultra, SECOND_APPROVER_MODEL]);
   });
 
   it('publishes the same smallest held candidate that the audit approved', async () => {
@@ -1384,6 +1386,37 @@ describe('orchestrate', () => {
     });
     expect(runCalls(executor)).toHaveLength(1);
     expect(github.comments[0]?.body).toContain('INFRA — STOPPED');
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('reports a preparation command stopped at its time limit as a timeout', async () => {
+    const { ctx, github, chat } = context([]);
+    const executor = new InMemoryExecutor(() => ({ ...runResult(-1), stdout: 'Progress: resolved 812, downloaded 97', stderr: '',
+      processState: { timedOut: true, signal: 9 }, metrics: { wallTimeSec: 120.6 } }));
+    ctx.executor = executor;
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(caseFile).toMatchObject({ outcome: 'infra-stop',
+      diagnosis: { class: 'infra', signals: ['sandbox-preparation:failed'] } });
+    expect(caseFile.stages.at(-1)).toMatchObject({ stage: 'preparation', processState: { timedOut: true } });
+    expect(caseFile.diagnosis.errorExcerpt).toBe('The preparation command reached its sandbox time limit.\nProgress: resolved 812, downloaded 97');
+    expect(runCalls(executor)).toHaveLength(1);
+    expect(github.comments[0]?.body).toContain('The preparation command reached its sandbox time limit.');
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('stops without inference when the reproduction command reaches its time limit', async () => {
+    const { ctx, chat } = context([]);
+    let runs = 0;
+    const executor = new InMemoryExecutor(() => ++runs < 3 ? runResult(0) : { ...runResult(-1), processState: { timedOut: true, signal: 9 } });
+    ctx.executor = executor;
+
+    const caseFile = await orchestrate(ctx);
+
+    expect(caseFile).toMatchObject({ outcome: 'gave-up', reproduction: { status: 'unavailable', reason: expect.stringContaining('timeout/signal evidence') } });
+    expect(caseFile.stages.at(-1)).toMatchObject({ stage: 'reproduction', processState: { timedOut: true } });
+    expect(runCalls(executor)).toHaveLength(3);
     expect(chat).not.toHaveBeenCalled();
   });
 

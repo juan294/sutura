@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { InMemoryExecutor } from '../executor/memory.js';
+import { NebiusApiError } from '../llm/nebius.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
 import { validateVerifyRequest } from '../verify.js';
 import type { HealLlm } from '../heal.js';
@@ -45,7 +46,7 @@ it('executes a legitimate supplied patch through frozen challenges and full audi
   expect(result.status).toBe('verified-supplied-patch');
   expect(result.verification.challengeAssurance).toBe(true);
   expect(input.events.indexOf('model:super')).toBeLessThan(input.events.findIndex(x => x.includes('git apply')));
-  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super', 'ultra']);
+  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super', 'ultra', 'ultra']);
   expect(result.challenges?.observations).toHaveLength(4);
 });
 it('refuses a visible-green deceptive patch using preservation challenges', async () => {
@@ -55,9 +56,43 @@ it('refuses a visible-green deceptive patch using preservation challenges', asyn
   expect(result.verification.blockingGate).toBe('challenges');
   expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(['super']);
 });
+it.each([
+  ['ultra', 'adjudication', ['super', 'ultra']],
+  ['super', 'challenges', ['super']],
+] as const)('stops with the recovery when the provider removed the %s model', async (missing, gate, requests) => {
+  const input = await setup(true);
+  const reply = input.chat.getMockImplementation()!;
+  // Real Token Factory answer for the Ultra model that Nebius removed on 2026-12-21.
+  const removed = JSON.parse(await readFile(new URL('../llm/__fixtures__/token-factory-models-2026-12-31/ultra-removed.json', import.meta.url), 'utf8')) as { status: number; body: string };
+  input.chat.mockImplementation(async (tier) => {
+    if (tier === missing) throw NebiusApiError.fromResponse(removed.status, removed.body);
+    return reply(tier);
+  });
+  const result = await executeExternalVerification(input);
+  expect(result).toMatchObject({ status: 'infra-stop', recovery: { code: 'model-unavailable', nextAction: expect.stringContaining('Update Sutura') } });
+  expect(result.verification.blockingGate).toBe(gate);
+  expect(input.chat.mock.calls.map(([tier]) => tier)).toEqual(requests);
+});
 it('abstains before provider work if the audit budget cannot be reserved', async () => {
   const input = await setup(true);
   const result = await executeExternalVerification({ ...input, budgets: { inferenceCostUsd: 0.000001 } });
   expect(result.status).toBe('insufficient');
   expect(input.executor.calls).toHaveLength(0);
+});
+
+it('reports a baseline command that reaches its own limit as an infrastructure stop, not an exhausted budget', async () => {
+  const input = await setup(true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    const run = vi.spyOn(input.executor, 'run').mockImplementation(async () => new Promise(resolve => {
+      setTimeout(() => resolve({ imageId: 'stopped', exitCode: -1, stdout: '', stderr: '', truncated: false, metrics: {}, processState: { timedOut: true, signal: 9 } }), 120_600);
+    }));
+    const pending = executeExternalVerification(input);
+    while (run.mock.calls.length === 0) await new Promise(resolve => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(120_600);
+    const result = await pending;
+    expect(result.status).toBe('infra-stop');
+    expect(result.reproduction.status).toBe('infra-stop');
+    expect(input.chat).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });

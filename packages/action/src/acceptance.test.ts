@@ -103,3 +103,20 @@ it('keeps newly typed source/resource failures red rather than expanding advisor
     expect(reporter.setFailed).toHaveBeenCalled();
   }
 });
+
+it.each([['infra-stop', 'preparation'], ['gave-up', 'preparation'], ['gave-up', 'reproduction']] as const)('keeps a %s monitor red when the %s command reached its time limit', (outcome, stage) => {
+  const file = { outcome, triage: {}, diagnosis: { signals: [] }, reproduction: { status: 'unavailable' },
+    stages: [{ stage: 'preparation' }, { stage, processState: { timedOut: true, signal: 9 } }] } as unknown as import('@sutura/core').CaseFile;
+  const detail = caseTerminalDetail(file);
+  expect(detail).toMatchObject({ reason: 'sandbox-timeout', stage });
+  const reporter = { setOutput: vi.fn(), setFailed: vi.fn() };
+  reportOutcome(outcome, false, reporter, detail);
+  expect(reporter.setOutput).toHaveBeenCalledWith('terminal-reason', 'sandbox-timeout');
+  expect(reporter.setFailed).toHaveBeenCalledExactlyOnceWith(`Sutura monitor stopped: ${detail!.nextAction}`);
+});
+
+it('keeps an ordinary identity stop advisory when no command timed out', () => {
+  const file = { outcome: 'gave-up', triage: {}, diagnosis: { signals: [] }, reproduction: { status: 'unavailable' },
+    stages: [{ stage: 'reproduction', processState: { timedOut: false } }] } as unknown as import('@sutura/core').CaseFile;
+  expect(caseTerminalDetail(file)).toMatchObject({ reason: 'identity-unavailable', stage: 'reproduction' });
+});

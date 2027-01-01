@@ -62,6 +62,11 @@ describe('serializable evidence projection', () => {
     expect(projection.blocks.filter(b => b.action).every(b => b.action!.text.startsWith('Review '))).toBe(true);
   });
 
+  it('offers the update action for a run that stopped on a removed model', () => {
+    const source = { ...minimal(), diagnosis: { ...minimal().diagnosis, signals: ['cli-runtime-failure', 'model-unavailable'] } };
+    expect(parseEvidenceCase(source).blocks).toContainEqual(expect.objectContaining({ kind: 'recovery', excerpt: 'model-unavailable', action: expect.objectContaining({ code: 'update-model', text: expect.stringContaining('Update Sutura') }) }));
+  });
+
   it('retains native gate observations/cost units and rejects mismatched policy identity', () => {
     const hash = 'a'.repeat(64);
     const verification: VerificationEvidence = { schemaVersion: 'sutura-verification-evidence-v1', mode: 'recorded', outcome: 'insufficient', assurance: 'baseline-only', identity: { sourceSha: 'a'.repeat(40), snapshotSha256: hash, policyBaseSha: 'b'.repeat(40), policySha256: hash, diffSha256: hash, corpusRevision: null, fixtureRevision: null, imageDigest: `sha256:${hash}`, routingVersion: 'fixed-v1', challengeVersion: 'protocol-v1' }, startedAt: '2026-10-28T00:00:00.000Z', finishedAt: '2026-10-28T00:00:01.000Z', commands: ['node --test'], models: [], challenges: { mode: 'required', qualifiedProbeCount: 0 }, gates: [ { gate: 'policy', status: 'passed', reasons: [], artifacts: [{ id: 'policy', sha256: hash }] }, { gate: 'visible', status: 'passed', reasons: [], artifacts: [{ id: 'visible', sha256: hash }] }, { gate: 'audit', status: 'not-run', reasons: ['not-executed'], artifacts: [] }, { gate: 'challenges', status: 'insufficient', reasons: ['missing-contract'], artifacts: [] } ], costs: { schemaVersion: 'sutura-verification-cost-v1', inference: [], sandbox: [{ operationId: 'sandbox-1', rawAmount: 99, rawUnit: null, unitSource: null, billed: null }], wallTimeMs: 1000 } };

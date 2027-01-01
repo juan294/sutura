@@ -49,7 +49,7 @@ it('runs full audit and policy before admitting a provisional candidate', async 
   const prepared = await prepareRuntimeChallenges({ executor, llm, policy, baselineImage: 'baseline', policyBaseSha: '', policyHash: '', baselineSnapshotHash: '', failureExcerpt: 'failed', baselineSources: [] });
   const result = await evaluateRuntimeCandidate({ executor, llm, policy, prepared, baselineImage: 'baseline', winner: { candidate: { id: 'candidate', diff, rationale: 'repair' }, imageId: 'candidate', nodeId: 'node', held: true, exitCode: 0 }, diagnosis: { class: 'test-assertion', confidence: 1, signals: [], failingCmd: 'npm test', errorExcerpt: 'assertion' }, beforeLog: 'failed', suiteCommand: 'npm test' });
   expect(result.verdict.approved).toBe(true);
-  expect(calls).toEqual(['npm test', 'adjudication', "sh -lc 'npm test'", "sh -lc 'npm test'"]);
+  expect(calls).toEqual(['npm test', 'adjudication', 'adjudication', "sh -lc 'npm test'", "sh -lc 'npm test'"]);
   expect(result.verification.challengeAssurance).toBe(false);
 });
 it('abstains when required contracts are absent without calling adjudication', async () => {

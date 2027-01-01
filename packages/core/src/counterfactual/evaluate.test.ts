@@ -8,6 +8,7 @@ import { BudgetExceededError } from '../engine/repair-budget.js';
 import { InMemoryExecutor, type InMemoryRunResult } from '../executor/memory.js';
 import { createDefaultRepositoryPolicy } from '../policy/load.js';
 import type { RepositoryPolicy } from '../policy/schema.js';
+import { DEFAULT_MODELS } from '../config.js';
 import { TraceRecorder } from '../trace/recorder.js';
 import { evaluateCounterfactuals, type CounterfactualStageLedger } from './evaluate.js';
 import type { CounterfactualAlternative } from './types.js';
@@ -288,7 +289,7 @@ describe('counterfactual gate evaluation', () => {
     expect(correct?.rejectedBy).toEqual({
       gate: 'adjudication',
       rule: 'llm-adjudication',
-      evidence: 'REFUSED: repairs a different bug.',
+      evidence: `REFUSED by the first approver (${DEFAULT_MODELS.ultra}): repairs a different bug.`,
     });
     expect(correct?.cost.inferenceUsd).toBeCloseTo(0.01, 10);
     expect(ultraCalls).toBe(1);

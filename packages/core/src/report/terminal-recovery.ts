@@ -1,5 +1,5 @@
 export interface TerminalRecovery {
-  code: 'exact-source-unavailable' | 'provider-disk-exhausted';
+  code: 'exact-source-unavailable' | 'provider-disk-exhausted' | 'model-unavailable';
   stage: 'source-checkout' | 'provider-operation';
   nextAction: string;
 }
@@ -15,6 +15,10 @@ export function describeTerminalRecovery(error: unknown): TerminalRecovery | und
   if (value.code === 'provider-disk-exhausted' && value.stage === 'provider-operation') {
     return { code: value.code, stage: value.stage,
       nextAction: 'The provider reported ENOSPC. Retain operation evidence and known/unknown charges; ask the provider/account owner to inspect capacity. Cleanup and another billed attempt require separate authorization.' };
+  }
+  if (value.code === 'model-unavailable' && value.stage === 'provider-operation') {
+    return { code: value.code, stage: value.stage,
+      nextAction: 'The model provider no longer serves a model that this run uses. Update Sutura to a release with a served model, or remove a model override that names a removed model. Another run with the same configuration cannot succeed.' };
   }
   return undefined;
 }

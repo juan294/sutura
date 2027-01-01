@@ -70,7 +70,8 @@ export interface RunResult {
 }
 
 export interface Executor {
-  importImage(ref: string): Promise<ImageId>;
+  /** An aborted signal prevents another attempt; it does not cancel an import that is running. */
+  importImage(ref: string, signal?: AbortSignal): Promise<ImageId>;
   snapshot(
     dir: string,
     base: ImageId,
@@ -85,6 +86,9 @@ export interface Executor {
   operationCapacity(): OperationCapacity;
   cancel(operationId: string): Promise<CancellationResult>;
 }
+
+/** The provider reports a command it stopped at `timeoutSec` shortly after that limit, never at it. */
+export const TIMEOUT_REPORT_GRACE_SEC = 15;
 
 /** Process termination and provider-operation completion are separate facts. */
 export function processCompletedNormally(result: { exitCode: number; processState?: ProcessState }): boolean {

@@ -15,6 +15,14 @@ presented as a like-for-like comparison with the old fixtures.
 
 ## Current release result
 
+[v0.5.3](../sutura-v0.5.3-release-benchmark-evidence.md) completed 51/51 cases
+and 55/55 evaluations on `1622be09c1a8f91d6a6d525997115fa3affcbcdb` for USD
+5.54547706. All 51 reservations settled with no automatic paid retry. The
+final case ran with an owner-approved USD 0.80 reservation under the same USD
+6 cap after the USD 1 reservation stopped the streak for `cap-reserve`.
+
+## Previous release result
+
 [v0.4.1](../sutura-v0.4.1-release-benchmark-evidence.md) completed 51/51 cases
 and 55/55 evaluations on `3b6152d9d72beebd7dcbaaa4045c94d640456adb` for USD 4.99103270.
 All 51 reservations settled with no automatic paid retry. The aborted v0.4.0
@@ -58,6 +66,7 @@ state. It does not replace or rewrite any historical manifest.
 | Release | `release-v0.3.7-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `8032b14d…`; USD 4.87047715 recorded (inference USD 0.674862, sandbox USD 4.19561515), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 17/18. Sanitized evidence: `sutura-v0.3.7-release-benchmark-evidence.md`. |
 | Release | `release-v0.3.8-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `715e8dcd…`; USD 5.03858559 recorded (inference USD 0.693749, sandbox USD 4.34483659), all measured; zero false approvals; no infrastructure stops; both optional voices ran; fix rate 13/18 on an unchanged repair path. One operator-caused pre-dispatch stop, no cost. Sanitized evidence: `sutura-v0.3.8-release-benchmark-evidence.md`. |
 | Release | `release-v0.5.2-benchmark` | Stopped by owner decision on 2026-12-09 after two of 51 cases on candidate `c953b4b9…` (configuration identical to v0.4.1). Case 1 settled at USD 0.071183 (run 48245969829). Case 2 (run 48246434740) completed on GitHub but was not settled; its USD 1 reservation stays unresolved in the local account. Not a release measurement. The Case Lab lag exception covers v0.5.2; v0.5.3 gets the binding benchmark. |
+| Release | `release-v0.5.3-benchmark` | Complete: 51/51 cases, 55/55 evaluations on candidate `1622be09…`; USD 5.54547706 recorded (inference USD 1.03017, sandbox USD 4.51530706); zero false approvals; no infrastructure stops. Repairs 16/18, traps 17/19, flakes 10/10. Replacement Token Factory models; configuration hash `126eea2b…`. Streak stopped for `cap-reserve` after 50 cases; the final case ran with an owner-approved USD 0.80 reservation under the same USD 6 cap. [Evidence](../sutura-v0.5.3-release-benchmark-evidence.md). |
 
 Each stage gates the next. Stop dependent jobs after a failed control or incomplete run. Paid Data Lab comparisons and other roadmap experiments need their own concrete requests; Stage 3 does not authorize them. The completed Stage 3 result does not authorize or establish acceptance for Stage 4.
 

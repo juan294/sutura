@@ -22,7 +22,7 @@ const BEFORE = 'Run pnpm test\nAssertionError: expected 1 to be 2\nProcess compl
 const AFTER = 'Run pnpm test\nTests passed\nProcess completed with exit code 0.';
 
 describe('auditOnly', () => {
-  it('uses Nano twice and Ultra once and returns reduced assurance', async () => {
+  it('uses Nano twice and both approvers once and returns reduced assurance', async () => {
     const ledger = new Ledger(DEFAULT_MODEL_PRICES);
     const calls: string[] = [];
     const llm = {
@@ -50,11 +50,11 @@ describe('auditOnly', () => {
       policyEvidence: { baseRef: 'local', baseSha: 'local', policySha: loaded.sha },
     });
 
-    expect(calls).toEqual(['nano', 'nano', 'ultra']);
+    expect(calls).toEqual(['nano', 'nano', 'ultra', 'ultra']);
     expect(result.assurance).toBe('reduced');
     expect(result.outcome).toBe('audit-approved');
     expect(result.audit.approved).toBe(true);
-    expect(result.cost.entries.map((entry) => entry.role)).toEqual(['nano', 'nano', 'ultra']);
+    expect(result.cost.entries.map((entry) => entry.role)).toEqual(['nano', 'nano', 'ultra', 'ultra']);
     expect(JSON.stringify(result)).not.toMatch(/fixed|verified|flaky-no-patch/u);
     expect(renderAuditMarkdown(result)).toContain('Reduced assurance');
     expect(renderAuditCaseFile(result)).toContain('Reduced assurance');

@@ -546,12 +546,14 @@ export function outcomeFromLog(log) {
 }
 
 export function inferenceCostFromEvidence(log, replayEvidence) {
-  const missingInferenceIsProvenZero = replayEvidence.zeroInference &&
-    !new RegExp(evidenceLinePattern('Nemotron runtime:[^\\n]*'), 'mu').test(log) &&
+  const reports = (label) => new RegExp(evidenceLinePattern(`${label}[^\\n]*`), 'mu').test(log);
+  // The Action printed the first label before it printed the second one.
+  const label = reports('Nemotron runtime:') ? 'Nemotron runtime:' : 'Model runtime:';
+  const missingInferenceIsProvenZero = replayEvidence.zeroInference && !reports(label) &&
     new RegExp(evidenceLinePattern(
       'ConTree runtime: sandbox preparation failed before reproduction;[^\\n]*',
     ), 'mu').test(log);
-  return missingInferenceIsProvenZero ? 0 : costFromLog(log, 'Nemotron runtime:');
+  return missingInferenceIsProvenZero ? 0 : costFromLog(log, label);
 }
 
 export function validateFailedCiJobs(jobs) {

@@ -1,0 +1,24 @@
+{
+  "uuid": "sanitized-import-operation",
+  "kind": "image_import",
+  "status": "FAILED",
+  "error": "ProtocolViolation('server conn crashed?')",
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "duration": -1.0,
+  "image_size": null,
+  "consumed_cpu": null,
+  "consumed_memory": null,
+  "image_uuid": null,
+  "result_image_uuid": null,
+  "metadata": {
+    "registry": {
+      "url": "docker://docker.io/library/node:24"
+    },
+    "tag": null,
+    "timeout": 300
+  },
+  "result": {
+    "image": null,
+    "tag": null
+  }
+}

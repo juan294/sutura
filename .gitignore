@@ -72,6 +72,7 @@ coverage/
 .sutura/external-matrix-public-artifacts/
 .sutura/external-matrix-public.lock
 .sutura/external-matrix-cleanup-*.json
+.sutura/deps-triage/
 .sutura/fleet-dogfood-config.json
 .sutura/fleet-dogfood-metrics/
 .sutura/fleet-dogfood-config-*.json

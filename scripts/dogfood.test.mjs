@@ -490,6 +490,12 @@ test('dogfood validates the one intentional CI failure and SHA-bound Sutura chec
   ), /exactly one/u);
 });
 
+test('dogfood reads the inference cost from the line that the Action prints now', () => {
+  const line = 'Model runtime: nano=nvidia/Nemotron-3_5-Lightning calls=1; inference cost USD=0.001000';
+  assert.equal(inferenceCostFromEvidence(line, { zeroInference: false }), 0.001);
+  assert.equal(inferenceCostFromEvidence(line, { zeroInference: true }), 0.001);
+});
+
 test('dogfood parses exact GitHub CLI log prefixes from historical run 33269188958', async () => {
   const log = await readFile('scripts/__fixtures__/dogfood-gh-log-33269188958.txt', 'utf8');
   assert.equal(costFromLog(log, 'Sandbox evidence:'), 0.134053);

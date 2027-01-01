@@ -1,6 +1,6 @@
 # Sutura user guide
 
-This guide covers Sutura 0.5.3. Use the packed candidate during release verification and `npx sutura@0.5.3` after publication. Sutura is in public beta, and Nebius ConTree access remains an access-controlled prerequisite.
+This guide covers Sutura 0.5.4. Use the packed candidate during release verification and `npx sutura@0.5.4` after publication. Sutura is in public beta, and Nebius ConTree access remains an access-controlled prerequisite.
 
 ## Requirements
 
@@ -211,6 +211,30 @@ workflow. A step that calls the test runner directly (for example
 failing test file; the case file's `Focused triage not applied:` note says why
 it did not. Sutura caches nothing between
 attempts, so the next run uses the new budget.
+
+### A run stopped because a sandbox command reached its time limit
+
+Preparation and reproduction commands have a default limit of 120 seconds each.
+When one reaches it, the monitor fails with `terminal-reason` `sandbox-timeout`
+and starts no repair work. `failing-stage` shows which command was slow.
+
+- `preparation`: the dependency install was too slow, often because of a slow
+  sandbox service. Wait for the next eligible failure.
+- `reproduction`: a stopped process cannot prove the original failure. Make that
+  CI step run fewer tests, or use a [reproduction profile](reproduction-profiles.md),
+  which allows a longer limit for supported Node test commands.
+
+If the sandbox service does not report the stop within 15 seconds, the monitor
+fails with an error that names the sandbox operation and its limit.
+
+### A run stopped on a sandbox service error
+
+Sutura repeats status checks and image imports after a short service fault. The
+Action writes one log line for each repeat. An import can start up to three
+times, and the sandbox operation count does not include the repeats. The monitor
+fails if the fault continues. It also fails if the same fault hits a command, a snapshot or an
+upload. Sutura does not repeat those, because a lost answer does not prove that
+the work did not run. Wait for the next eligible failure.
 
 ### An upgrade would overwrite custom settings
 

@@ -137,7 +137,7 @@ it.each([false, true])('synthetic production repair preserves full audit when a 
       expect(fullRuns[0]?.result.exitCode).toBe(0);
       expect(file.outcome).toBe('fixed');
       expect(file.audit?.approved).toBe(true);
-      expect(chat.mock.calls.filter(([tier]) => tier === 'ultra')).toHaveLength(1);
+      expect(chat.mock.calls.filter(([tier]) => tier === 'ultra')).toHaveLength(2);
     }
     expect(await readFile(join(f.source, 'src/add.mjs'), 'utf8')).toBe(originalSources['src/add.mjs']);
   } finally { await rm(f.directory, { recursive: true, force: true }); }

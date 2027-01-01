@@ -14,8 +14,18 @@ export const DEFAULT_MODELS = {
   // https://docs.tokenfactory.nebius.com/model-deprecations-november-2026 (checked 2026-10-31).
   nano: 'nvidia/Nemotron-3_5-Lightning',
   super: 'nvidia/Nemotron-3.5-Super-VL',
-  ultra: 'nvidia/Nemotron-3-Ultra-550b-a55b',
+  // 2026-12-21: Token Factory Serverless removed Nemotron-3-Ultra-550b-a55b without rerouting:
+  // https://docs.tokenfactory.nebius.com/model-deprecations-december-2026 (checked 2026-12-31).
+  // Nebius names Super-VL as the replacement, but it approved bad patches in two tests:
+  // docs/research/2026-12-31-approval-model-comparison.json.
+  ultra: 'deepseek-ai/DeepSeek-V4-Pro-0813',
 } as const;
+
+/**
+ * Every repair also needs the approval of this model. In the 2026-12-31 comparison the first and the
+ * second approver each accepted one bad patch, and no bad patch was accepted by both.
+ */
+export const SECOND_APPROVER_MODEL = 'zai-org/GLM-5.4';
 
 /**
  * Model contracts that were verified and used for recorded runs, but that Token Factory no
@@ -24,7 +34,7 @@ export const DEFAULT_MODELS = {
 export const RETIRED_VERIFIED_MODELS = {
   nano: ['nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B'],
   super: ['nvidia/nemotron-3-super-120b-a12b'],
-  ultra: [],
+  ultra: ['nvidia/Nemotron-3-Ultra-550b-a55b'],
 } as const satisfies Record<keyof typeof DEFAULT_MODELS, readonly string[]>;
 
 export const TOKEN_FACTORY_BASE_URL = 'https://api.tokenfactory.nebius.com/v1/';
@@ -87,6 +97,19 @@ function required(env: ConfigEnvironment, name: string): string {
 function optional(env: ConfigEnvironment, name: string): string | undefined {
   const value = env[name]?.trim();
   return value || undefined;
+}
+
+const REMOVED_MODELS: ReadonlySet<string> = new Set(Object.values(RETIRED_VERIFIED_MODELS).flat());
+
+/** An override may name any other model, but a removed one could only fail after paid work. */
+function overridableModel(env: ConfigEnvironment, name: string, tier: 'nano' | 'ultra'): string {
+  const configured = optional(env, name);
+  if (configured !== undefined && REMOVED_MODELS.has(configured)) {
+    throw new ConfigError(
+      `${name} names ${configured}, which Token Factory no longer serves. Remove the override or use ${DEFAULT_MODELS[tier]}`,
+    );
+  }
+  return configured ?? DEFAULT_MODELS[tier];
 }
 
 function verifiedSuperModel(env: ConfigEnvironment): string {
@@ -152,6 +175,12 @@ export function loadConfig(env: ConfigEnvironment): Config {
       `SUTURA_ROUTING_PROFILE must be ${DEFAULT_ROUTING_PROFILE_ID} or ${DEVELOPMENT_ROUTING_PROFILE_ID}`,
     );
   }
+  const auditModel = overridableModel(env, 'SUTURA_MODEL_ULTRA', 'ultra');
+  if (auditModel === SECOND_APPROVER_MODEL) {
+    throw new ConfigError(
+      `SUTURA_MODEL_ULTRA names ${SECOND_APPROVER_MODEL}, which is already the second approver. A repair needs the approval of two different models`,
+    );
+  }
   const config: Config = {
     nebiusApiKey: required(env, 'NEBIUS_API_KEY'),
     triageN: boundedPositiveInteger(
@@ -173,9 +202,9 @@ export function loadConfig(env: ConfigEnvironment): Config {
       MAX_RACE_CANDIDATES,
     ),
     models: {
-      nano: optional(env, 'SUTURA_MODEL_NANO') ?? DEFAULT_MODELS.nano,
+      nano: overridableModel(env, 'SUTURA_MODEL_NANO', 'nano'),
       super: verifiedSuperModel(env),
-      ultra: optional(env, 'SUTURA_MODEL_ULTRA') ?? DEFAULT_MODELS.ultra,
+      ultra: auditModel,
     },
     routingProfileId,
     maxOps: positiveInteger(env, 'SUTURA_MAX_OPS', 40),

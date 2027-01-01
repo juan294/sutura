@@ -24,6 +24,7 @@ import {
   captureSemanticShadow,
   auditWithRuntime,
   CliConfigError,
+  healFromEnvironment,
   healWithRuntime,
   readDependencyHints,
   readLocalSourceContext,
@@ -260,7 +261,7 @@ describe('CLI runtime configuration and source boundaries', () => {
         llm: { chat }, cost: { entries: [], totalUsd: () => 0 },
       });
       expect(result).toMatchObject({ assurance: 'reduced', outcome: 'audit-approved' });
-      expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'nano', 'ultra']);
+      expect(chat.mock.calls.map(([tier]) => tier)).toEqual(['nano', 'nano', 'ultra', 'ultra']);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -579,4 +580,14 @@ describe('counterfactual alternative files', () => {
         .rejects.toThrow(`exceeds ${MAX_ALTERNATIVES_FILE_BYTES} bytes`);
     });
   });
+});
+
+it('hands over the cost ledger before any work that can fail', async () => {
+  for (const [name, value] of Object.entries({ NEBIUS_API_KEY: 'nebius', CONTREE_TOKEN: 'token', CONTREE_PROJECT: 'project' })) vi.stubEnv(name, value);
+  try {
+    const onCost = vi.fn();
+    const missing: HealArguments = { command: 'heal', caseDir: join(tmpdir(), 'sutura-no-such-case'), format: 'json', tavilyEnabled: false };
+    await expect(healFromEnvironment(missing, onCost)).rejects.toThrow();
+    expect(onCost).toHaveBeenCalledWith(expect.objectContaining({ entries: [] }));
+  } finally { vi.unstubAllEnvs(); }
 });

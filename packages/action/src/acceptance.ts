@@ -11,6 +11,8 @@ const STAGES = {
   'identity-unavailable': ['inspection', 'reproduction', 'triage'],
   'budget-exhausted': ['triage', 'search', 'audit'],
   'repair-not-fixed': ['search'], 'policy-refused': ['audit'],
+  // Known stops that still fail the monitor.
+  'sandbox-timeout': [],
   'unexpected-exception': [],
 } as const;
 export interface TerminalDetail { reason: keyof typeof STAGES; stage: string; nextAction: string }
@@ -30,7 +32,8 @@ export function reportOutcome(outcome: ActionOutcome, requireFixed: boolean, rep
   }
   const known = detail && Object.hasOwn(STAGES, detail.reason) && (STAGES[detail.reason] as readonly string[]).includes(detail.stage) && detail.nextAction.trim();
   const failure = requiredOutcomeFailure(outcome, requireFixed) ??
-    ((detail && !known) || (outcome === 'infra-stop' && !known) ? 'Sutura monitor failed: unexpected or invalid terminal evidence; inspect retained diagnostics.' : null);
+    (detail?.reason === 'sandbox-timeout' ? `Sutura monitor stopped: ${detail.nextAction}`
+      : (detail && !known) || (outcome === 'infra-stop' && !known) ? 'Sutura monitor failed: unexpected or invalid terminal evidence; inspect retained diagnostics.' : null);
   if (failure !== null) reporter.setFailed(failure);
 }
 /** Admit only typed, exact source-defined boundaries. Error prose or broad provider status never creates success. */
@@ -52,6 +55,9 @@ export function expectedActionStop(error: unknown): TerminalDetail | undefined {
 }
 export function caseTerminalDetail(result: CaseFile): TerminalDetail | undefined {
   if (result.outcome === 'gave-up' && result.reproduction?.parser === 'native-command-admission' && result.diagnosis.signals.includes('native-command-admission:ci-control')) return { reason: 'native-command-admission', stage: 'admission', nextAction: CI_CONTROL_NEXT_ACTION };
+  const last = result.stages?.at(-1);
+  if (last?.processState?.timedOut && last.stage === 'preparation') return { reason: 'sandbox-timeout', stage: last.stage, nextAction: 'Sandbox preparation reached its time limit before any repair work. Review the retained case; a slow sandbox service can cause this. Wait for the next eligible event.' };
+  if (last?.processState?.timedOut && last.stage === 'reproduction') return { reason: 'sandbox-timeout', stage: last.stage, nextAction: 'The failing command reached its sandbox time limit, so the original failure could not be confirmed. Make that CI step run fewer tests, or review a reproduction profile with a longer limit.' };
   const identity = result.reproduction ?? result.triage.reproduction;
   if (identity?.status === 'mismatch') return { reason: 'reproduction-mismatch', stage: 'reproduction', nextAction: 'Compare retained native and sandbox failure identities; repair the reproduction boundary before a new attempt.' };
   if (identity?.status === 'unavailable') return { reason: 'identity-unavailable', stage: 'reproduction', nextAction: 'Provide complete supported native and sandbox diagnostics; a nonzero exit alone cannot authorize repair.' };

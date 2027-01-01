@@ -20,7 +20,8 @@ or anything from Juan's private fleet.
 
 - TypeScript (pinned `^6` — typescript-eslint has no TS7 support), Node 22,
   pnpm, Vitest, ESLint flat config
-- LLM: NVIDIA Nemotron models via Nebius Token Factory
+- LLM: NVIDIA Nemotron models (diagnosis, repair) and two required approvers
+  (DeepSeek V4 Pro, GLM-5.4) via Nebius Token Factory
   (OpenAI-compatible API, `https://api.tokenfactory.nebius.com/v1/`)
 - Web grounding: Tavily API
 - Env vars: `NEBIUS_API_KEY`, `TAVILY_API_KEY`, optional `OPENAI_API_KEY` and
@@ -34,9 +35,6 @@ This project follows Research-Plan-Implement (RPI).
 2. /rpi-plan -- Create a phased implementation spec
 3. /rpi-implement -- Execute one phase at a time with review gates
 4. /rpi-validate -- Verify implementation against the plan
-
-Each phase is its own conversation. STOP after each phase.
-Use /clear between tasks, /compact when context is heavy.
 
 ## Key Commands
 
@@ -69,7 +67,7 @@ Run verification sequentially with `;` or `&&`, never as parallel Bash calls.
 The repair artifact is a GitHub Action + CLI; releases are tagged from `main`.
 The hosted [Case Lab](packages/case-lab/README.md) presents labeled demo results;
 live dispatch has a separate authorization gate. Demo assets (video, sample runs)
-live in `docs/demo/`. See [`docs/release/v0.4.1-case-lab-record.md`](docs/release/v0.4.1-case-lab-record.md)
+live in `docs/demo/`. See [`docs/release/v0.5.3-case-lab-record.md`](docs/release/v0.5.3-case-lab-record.md)
 for package and benchmark evidence and the hosted-publication proof link.
 
 Rules load from `.claude/rules/` and `.claude/skills/` automatically.

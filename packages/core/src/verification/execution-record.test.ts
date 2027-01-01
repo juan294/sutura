@@ -1,3 +1,5 @@
+import { SECOND_APPROVER_MODEL } from '../config.js';
+import { SECOND_APPROVER_PRICE } from '../llm/cost.js';
 import { expect, it, vi } from 'vitest';
 import { InMemoryExecutor } from '../executor/memory.js';
 import type { HealLlm } from '../heal.js';
@@ -93,9 +95,21 @@ it('prices only exact catalog model and returned identity using the dated primar
   const quote = { role: 'super' as const, modelId: 'nvidia/Nemotron-3.5-Super-VL', profileId: 'fixed-v1', price: { input: 0.3, output: 0.9 } };
   vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: quote.modelId, usage: { inTok: 100, outTok: 10, reasoningTok: 2 } });
   await recorder.llm.chat('super', [], { quotedRoute: quote });
-  expect(result().evidence.costs.inference?.[0]).toMatchObject({ price: { inputPerMillionUsd: 0.3, outputPerMillionUsd: 0.9, asOf: '2026-10-31', source: 'https://tokenfactory.nebius.com/model-catalog.md' } });
+  expect(result().evidence.costs.inference?.[0]).toMatchObject({ price: { inputPerMillionUsd: 0.3, outputPerMillionUsd: 0.9, asOf: '2026-12-31', source: 'https://tokenfactory.nebius.com/model-catalog.md' } });
   expect(result().evidence.costs.inference?.[0]?.estimateUsd).toBeCloseTo(0.0000408, 12);
   vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: 'other-model', usage: { inTok: 100, outTok: 10, reasoningTok: 2 } });
   await recorder.llm.chat('super', [], { quotedRoute: quote });
   expect(result().evidence.costs.inference?.[1]).toMatchObject({ estimateUsd: null, price: null });
+});
+it('prices the second approver with its own catalog price', async () => {
+  const { recorder, llm, result } = context();
+  const quote = { role: 'ultra' as const, modelId: SECOND_APPROVER_MODEL, profileId: 'fixed-v1', price: { ...SECOND_APPROVER_PRICE } };
+  vi.mocked(llm.chat).mockResolvedValueOnce({ text: '{}', providerModel: SECOND_APPROVER_MODEL, usage: { inTok: 100, outTok: 10, reasoningTok: 0 } });
+  await recorder.llm.chat('ultra', [], { approver: 'second', quotedRoute: quote });
+  expect(result().evidence.models[0]).toMatchObject({ purpose: 'adjudication', tier: 'ultra', requestedModel: SECOND_APPROVER_MODEL });
+  expect(result().evidence.costs.inference?.[0]?.estimateUsd).toBeCloseTo((100 * 1.4 + 10 * 4.4) / 1e6, 12);
+});
+it('keeps the recorded audit rules of the client that it wraps', () => {
+  const { executor, llm } = context();
+  expect(new VerificationExecutionRecorder({ executor, llm: { ...llm, recordedAudit: true } }).llm.recordedAudit).toBe(true);
 });

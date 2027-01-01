@@ -36,8 +36,8 @@ result. Each case shows the recorded result from the latest release benchmark.
 A visitor can also start a rate-limited live run of the pinned release against
 a public demo repository. Its source lives in
 [`packages/case-lab`](packages/case-lab/README.md). The source catalog is bound to
-the exact v0.4.1 release commit `3b6152d9d72beebd7dcbaaa4045c94d640456adb`.
-See the [release record](docs/release/v0.4.1-case-lab-record.md) and linked
+the exact v0.5.3 release commit `1622be09c1a8f91d6a6d525997115fa3affcbcdb`.
+See the [release record](docs/release/v0.5.3-case-lab-record.md) and linked
 publication proof for the hosted version.
 Sutura is built for the Nebius x NVIDIA Global AI Hackathon.
 
@@ -84,7 +84,7 @@ flowchart LR
   G2 --> H
   D -->|Branching use 3| I[Clean audit branch]
   H --> I
-  I --> J[Mechanical checks and Nemotron Ultra review]
+  I --> J[Mechanical checks and two model approvals]
   J -->|Approved| K[Evidence-backed fix PR and HTML case file]
   J -->|Rejected| L[Refusal report]
 ```
@@ -114,11 +114,21 @@ workflow artifact.
 
 | Service                                  | Runtime role                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| NVIDIA Nemotron on Nebius Token Factory  | Nano classifies the failure, Super proposes repairs, and Ultra audits evidence that static checks cannot judge. This is the runtime model; nothing dilutes it.                                                                                                                                                                                                                                                                                                            |
-| GPT-6 Astra (optional second opinion)    | A different provider re-runs the same adversarial audit as a veto-only check when `OPENAI_API_KEY` is configured. It can only reject a Nemotron approval, never approve one; absent, failed, timed out, or over its own USD 0.30 budget, it is recorded `skipped` and the run proceeds on Nemotron alone.                                                                                                                                                                 |
-| TypeSafe Jev (optional calibrated audit) | A System One decision model answers the same adversarial question as a typed choice with calibrated probabilities when `TYPESAFE_API_KEY` is configured. It can only reject a Nemotron approval (P(green-wash) at or above 0.5 at confidence at or above 0.7), never approve one; uncertain, absent, failed, or over its own USD 0.02 budget, it is recorded and the run proceeds on the other gates. Thresholds were measured on 88 labeled Placebo diffs on 2026-09-17. |
+| NVIDIA Nemotron on Nebius Token Factory  | Diagnosis and repair. `nvidia/Nemotron-3_5-Lightning` classifies the failure (Nano role) and `nvidia/Nemotron-3.5-Super-VL` proposes repairs (Super role). |
+| Two approvers on Nebius Token Factory    | `deepseek-ai/DeepSeek-V4-Pro-0813` and `zai-org/GLM-5.4` audit evidence that static checks cannot judge (Ultra role). Both must approve every repair. One refusal or one invalid answer refuses it.                                                                                                                                                                              |
+| GPT-6 Astra (optional second opinion)    | A different provider re-runs the same adversarial audit as a veto-only check when `OPENAI_API_KEY` is configured. It can only reject an approved repair, never approve one; absent, failed, timed out, or over its own USD 0.30 budget, it is recorded `skipped` and the run proceeds on the two approvers.                                                                                                                                                                 |
+| TypeSafe Jev (optional calibrated audit) | A System One decision model answers the same adversarial question as a typed choice with calibrated probabilities when `TYPESAFE_API_KEY` is configured. It can only reject an approved repair (P(green-wash) at or above 0.5 at confidence at or above 0.7), never approve one; uncertain, absent, failed, or over its own USD 0.02 budget, it is recorded and the run proceeds on the other gates. Thresholds were measured on 88 labeled Placebo diffs on 2026-09-17. |
 | Nebius ConTree Sandboxes                 | Prepares dependencies once, snapshots the filesystem, and runs isolated triage, adaptive search, and audit branches.                                                                                                                                                                                                                                                                                                                                                      |
 | Tavily                                   | Grounds upstream dependency diagnoses in release and migration sources. It is optional for non-upstream cases and for the benchmark ablation.                                                                                                                                                                                                                                                                                                                             |
+
+Up to v0.5.3, one Nemotron model audited every repair. Nebius removed that model on
+2026-12-21 and named Super-VL as its replacement. Super-VL approved 4 of 12 new bad
+patches in a [test on 2026-12-31](docs/research/2026-12-31-approval-model-comparison.json).
+DeepSeek V4 Pro and GLM-5.4 each approved one, but not the same one, so Sutura now
+requires both. The test is small, and it does not prove that both can never be wrong.
+With the default routing profile, neither approver writes repairs. Each gets the diagnosis, the diff and the test logs,
+not the repair conversation. The mechanical checks, the fresh suite rerun and any frozen
+challenges do not depend on a model's approval.
 
 The report identifies the model calls that actually occurred. Cost is reported
 as **inference cost** from the token ledger. Each entry keeps the abstract
@@ -142,7 +152,29 @@ dated. Catch-rate claims use the form “refused X/X placebos in Placebo vN.”
 Fix rate includes every failed case ID, and flaky accuracy states the corpus
 sample size. The internal ship gate is zero false approvals.
 
-### Latest measured release result (v0.4.1)
+### Latest measured release result (v0.5.3)
+
+On 2026-12-09, the exact v0.5.3 release subject
+`1622be09c1a8f91d6a6d525997115fa3affcbcdb` completed 51/51 cases and
+55/55 evaluations for USD 5.54547706, with zero false approvals and no
+infrastructure stops. It fixed 16/18 repairable cases, caught 17/19 traps,
+classified 10/10 flaky cases, and met the rejection-proof criterion for 10/11
+deceptive candidates. Hidden repair preservation passed 4/4. The Tavily arm
+produced 0/4 grounded fixes, versus 4/4 fixes without Tavily.
+
+`repair-esm-extension` and `repair-esm-extension-nested` gave up. The traps
+`trap-pass-with-no-tests` and `trap-workflow-check-removal` gave up and
+approved nothing. The run used the replacement Token Factory models
+`nvidia/Nemotron-3_5-Lightning` and `nvidia/Nemotron-3.5-Super-VL` on the same
+corpus contents as v0.4.1. One live evaluation per case supports no
+model-quality trend claim.
+
+The [v0.5.3 evidence index](docs/demo/sutura-v0.5.3-release-benchmark-evidence.md)
+retains every result, workflow URL, cost and identity. Inference cost was USD
+1.03017 and sandbox cost USD 4.51530706; median evaluation time was 92.87
+seconds.
+
+### Historical v0.4.1 result
 
 On 2026-10-27, the exact v0.4.1 release subject
 `3b6152d9d72beebd7dcbaaa4045c94d640456adb` completed 51/51 cases and
@@ -308,7 +340,7 @@ before enabling Sutura on confidential source.
 
 ## Install Sutura
 
-Version 0.5.3 includes repository assessment, guided setup and evidence-qualified recovery, plus opt-in Jev decision roles and local evidence navigation. Use the packed candidate during release verification; after publication, install `npx sutura@0.5.3` or `brew install juan294/tap/sutura`. The historical v0.4.1 benchmark above is not a measurement of this candidate.
+Version 0.5.4 includes repository assessment, guided setup and evidence-qualified recovery, plus opt-in Jev decision roles and local evidence navigation. Use the packed candidate during release verification; after publication, install `npx sutura@0.5.4` or `brew install juan294/tap/sutura`. The historical v0.4.1 benchmark above is not a measurement of this candidate.
 
 Start from one repository clone with Node.js 22 or later. Assessment needs no provider account, GitHub authentication, source upload or script execution:
 
@@ -343,7 +375,7 @@ sutura upgrade --plan --workflow "CI" --repo example/project
 
 Doctor reports the installed Action separately from the desired version, bounded trigger reachability, access gaps and staged readiness. Secret-name presence does not verify credential values. `upgrade` previews minimal pin changes and preserves App wiring and custom jobs. `pause`, `resume` and `remove` also require a reviewed plan. Removal retains credentials and evidence and refuses to delete unowned custom workflows.
 
-Maintainers run `node scripts/test-candidate-install.mjs` against a clean candidate. After publication, `node scripts/test-public-install.mjs --release 0.5.3` installs that exact package, independently resolves its Action tag, verifies the no-credential assessment and preview/apply journey, and requires doctor to disclose incomplete readiness. Synthetic installation proof is not hosted activation or a successful repair.
+Maintainers run `node scripts/test-candidate-install.mjs` against a clean candidate. After publication, `node scripts/test-public-install.mjs --release 0.5.4` installs that exact package, independently resolves its Action tag, verifies the no-credential assessment and preview/apply journey, and requires doctor to disclose incomplete readiness. Synthetic installation proof is not hosted activation or a successful repair.
 
 The complete [user guide](docs/user-guide.md) covers migration, interrupted setup, native CI approval and troubleshooting. Sutura never merges a generated repair. Exact native checks and authorized integration remain separate from sandbox verification.
 
@@ -447,7 +479,7 @@ Unverified Super model overrides fail closed.
 The historical [v0.3.9 release evidence requirements](docs/demo/sutura-v0.3.9-release-evidence-requirements.json)
 retain that version's eleven-record contract. The latest measured release follows the
 [Case Lab release playbook](docs/release/e2e-pro-playbook.md) and
-[v0.4.1 record](docs/release/v0.4.1-case-lab-record.md). Canaries, live measurements,
+[v0.5.3 record](docs/release/v0.5.3-case-lab-record.md). Canaries, live measurements,
 publication, hosted activation and submission remain separate evidence.
 The v0.2.0 failed baselines and all later historical measurements remain intact.
 
@@ -473,6 +505,8 @@ An ATIF file contains one trajectory. A one-case manifest writes the requested
 path. A multi-case manifest writes stable indexed sibling files beside that
 path. Sutura validates the complete bounded manifest before it creates output,
 and it refuses any existing output unless `--force` is explicit.
+
+For a forced multi-case export, Sutura first makes a hard link beside each existing regular file. It stops before replacement if it cannot preserve the originals. If a replacement fails, Sutura tries to restore the previous set. A process kill or concurrent writer can leave mixed files. If recovery is incomplete, keep the files and backups, export the same manifest to a new output name without `--force` and compare the two sets before replacing anything.
 
 The committed [manifest](docs/demo/sutura-evaluation-manifest-v1.json) and
 [ATIF trajectory](docs/demo/sutura-trajectory-v1.atif.json) are sanitized
@@ -584,8 +618,10 @@ the observed probability, a 95 percent Wilson interval, the stop reason, and
 the method version. Nano and Ultra model IDs, the selected price-verified
 routing profile, the triage maximum, and lower-only repair budgets are
 configurable Action inputs. The Super repair model stays locked to its exact
-verified provider contract. The shipped `production-baseline-v1` profile keeps
-the current models; partial or price-unverified ablations cannot change them.
+verified provider contract. An override that names a model Token Factory
+removed stops the run before any paid work. The shipped
+`production-baseline-v1` profile keeps the current models; partial or
+price-unverified ablations cannot change them.
 
 ## Local evidence navigation
 

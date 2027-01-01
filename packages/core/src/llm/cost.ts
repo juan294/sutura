@@ -1,5 +1,5 @@
 import type { CostLedger } from '../domain.js';
-import { DEFAULT_MODELS } from '../config.js';
+import type { DEFAULT_MODELS } from '../config.js';
 
 export type ModelTier = keyof typeof DEFAULT_MODELS;
 
@@ -18,14 +18,18 @@ export type TokenUsage = Pick<
 
 /** Exact catalog values checked on this date; future pricing requires a new record. */
 export const DEFAULT_MODEL_PRICE_PROVENANCE = Object.freeze({
-  asOf: '2026-10-31', source: 'https://tokenfactory.nebius.com/model-catalog.md',
+  asOf: '2026-12-31', source: 'https://tokenfactory.nebius.com/model-catalog.md',
 });
 /** Prices in USD per one million tokens at the recorded provenance date. */
 export const DEFAULT_MODEL_PRICES: ModelPrices = {
   nano: { input: 0.06, output: 0.24 },
   super: { input: 0.3, output: 0.9 },
-  ultra: { input: 1, output: 3 },
+  ultra: { input: 1.32, output: 3.96 },
 };
+export const SECOND_APPROVER_PRICE: ModelPrice = Object.freeze({ input: 1.4, output: 4.4 });
+
+/** Price of the Ultra role up to v0.5.3. A replayed run reserved and settled its budget at this price. */
+export const RECORDED_ULTRA_PRICE: ModelPrice = Object.freeze({ input: 1, output: 3 });
 
 const TOKENS_PER_MILLION = 1_000_000;
 const USD_DECIMAL_PLACES = 6;

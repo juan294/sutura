@@ -125,8 +125,10 @@ export interface RecordedExecutorCall {
 }
 
 export interface ReplayOrchestrationConfig {
-  /** Absent historical bundles retain their original outbound audit row presentation. */
-  auditPresentation?: 'typed-status-v1';
+  /** Absent and v1 bundles retain completion ordinals. Only absent bundles predate typed audit rows. */
+  auditPresentation?: 'typed-status-v1' | 'operation-id-v2';
+  /** Absent in bundles up to v0.5.3: replay uses their single approver, instructions, limits and price. */
+  auditRules?: 'two-approvers-v1';
   /** Exact opt-in local decision configuration; absence disables all new roles. */
   semantic?: SemanticConfig;
   semanticBudget?: { maxUsd: number; attempts: number; reservedUsd: number; actualUsd: number };
@@ -437,11 +439,15 @@ export class ReplayRecorder {
       configuration,
       this.secrets,
     );
-    this.configuration = { operationDeadlines: 'sutura-operation-deadlines-v1', auditPresentation: 'typed-status-v1', ...(safeConfig.value as ReplayOrchestrationConfig) };
+    this.configuration = { operationDeadlines: 'sutura-operation-deadlines-v1', auditPresentation: 'operation-id-v2', auditRules: 'two-approvers-v1', ...(safeConfig.value as ReplayOrchestrationConfig) };
     if (safeConfig.lossy) this.markOverflow('configuration');
     this.runId = redactScalar(runId, this.secrets);
     this.repo = redactScalar(repo, this.secrets);
     this.actionSha = redactScalar(actionSha, this.secrets);
+  }
+
+  get auditPresentation(): ReplayOrchestrationConfig['auditPresentation'] {
+    return this.configuration.auditPresentation;
   }
 
   bindControllerStart(startedAt: number): void {

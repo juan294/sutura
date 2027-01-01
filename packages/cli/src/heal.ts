@@ -565,8 +565,11 @@ export function runtimeFromEnvironment(
   };
 }
 
-export async function healFromEnvironment(request: HealArguments): Promise<CaseFile> {
-  return healWithRuntime(request, runtimeFromEnvironment(request));
+/** `onCost` gets the live ledger before any paid work, so a failed run can still report its cost. */
+export async function healFromEnvironment(request: HealArguments, onCost?: (cost: CostLedger) => void): Promise<CaseFile> {
+  const runtime = runtimeFromEnvironment(request);
+  onCost?.(runtime.cost);
+  return healWithRuntime(request, runtime);
 }
 
 export async function auditWithRuntime(

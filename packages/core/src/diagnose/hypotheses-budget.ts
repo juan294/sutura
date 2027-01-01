@@ -1,4 +1,5 @@
 import { consumeVerificationAllowance, verificationOperationPermit, type FinalVerificationPhase, type VerificationAllowance } from '../engine/verification-allowance.js';
+import { auditContract } from '../audit/adjudicate.js';
 import { randomUUID } from 'node:crypto';
 import { BudgetExceededError, type RepairBudget, type RepairCapacityReservation } from '../engine/repair-budget.js';
 import type { Executor, RunOptions } from '../executor/types.js';
@@ -7,10 +8,6 @@ import type { ChatMessage, ChatOptions, TierLlm } from '../llm/types.js';
 import type { ModelPrice, ModelTier } from '../llm/cost.js';
 import type { RepositoryPolicy } from '../policy/schema.js';
 
-// A bounded audit request is reserved before repair. Larger requests abstain;
-// no candidate or evidence is truncated to fit the reservation.
-const AUDIT_REQUEST_BYTES = 32_000;
-const AUDIT_OUTPUT_TOKENS = 4_096;
 export function modelReservationUsd(bytes: number, tokens: number, price: ModelPrice): number {
   if (![price.input, price.output].every((value) => Number.isFinite(value) && value >= 0)) throw new Error('Invalid model price quote');
   return Math.max(0.000001, Math.ceil((bytes * price.input + tokens * price.output)) / 1_000_000);
@@ -41,6 +38,14 @@ export interface RecoveryAuditPorts {
   };
   remainingTimeSec(): number;
   finish(): void;
+}
+
+/** Keep the budget stop path while naming the command limit that fired. */
+export function commandLimitError(operationId: string, timeoutSec: number): BudgetExceededError {
+  return Object.assign(new BudgetExceededError('elapsedTimeSec'), {
+    message: `Sandbox operation ${operationId} exceeded its per-operation deadline of ${timeoutSec} seconds`,
+    operationId, timeoutSec,
+  });
 }
 
 /** Enforce a local deadline even if a provider ignores AbortSignal. */
@@ -102,12 +107,7 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
       const remaining = allocation?.remaining ?? input.budget.remainingElapsedTimeSec(reservation);
       const operationLimit = Math.min(options?.timeoutSec ?? 120, allocation?.maximum ?? Infinity);
       const seconds = Math.min(operationLimit, remaining);
-      // Preserve the same catch/stop path while naming the limit that fired.
-      const timeoutError = operationLimit < remaining
-        ? Object.assign(new BudgetExceededError('elapsedTimeSec'), {
-          message: `Sandbox operation ${operationId} exceeded its per-operation deadline of ${seconds} seconds`,
-          operationId, timeoutSec: seconds,
-        }) : undefined;
+      const timeoutError = operationLimit < remaining ? commandLimitError(operationId, seconds) : undefined;
       const permit = phase && !fullOperationStarted
         ? verificationOperationPermit(phase, parent, command, seconds) : undefined;
       if (phase) fullOperationStarted = true;
@@ -124,13 +124,14 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
   const llm: HealLlm = {
     ...(delegate.modelQuote ? { modelQuote: (...args: Parameters<NonNullable<typeof delegate.modelQuote>>) => delegate.modelQuote!(...args) } : {}),
     ...(delegate.modelId ? { modelId: (tier: ModelTier) => delegate.modelId!(tier) } : {}),
+    ...(delegate.recordedAudit === undefined ? {} : { recordedAudit: delegate.recordedAudit }),
     ...(delegate.capacitySnapshot ? { capacitySnapshot: () => delegate.capacitySnapshot!() } : {}),
     async chat(tier, messages: readonly ChatMessage[], options?: ChatOptions) {
       if (final && (!final.phase() || final.modelRemaining() <= 0)) throw new BudgetExceededError('elapsedTimeSec');
       const signals = [input.signal, options?.signal].filter((value): value is AbortSignal => value !== undefined);
       const signal = signals.length ? AbortSignal.any(signals) : undefined;
       if (signal?.aborted) throw new Error('Recovery was cancelled');
-      const tokens = options?.maxTokens ?? AUDIT_OUTPUT_TOKENS;
+      const tokens = options?.maxTokens ?? 4_096;
       // Bound only provider-visible content. Routing state can contain cyclic
       // controller identities and must never be serialized or charged as text.
       // The fixed allowance covers provider envelope keys/model identifiers.
@@ -145,11 +146,12 @@ function ports(input: BudgetedPortsInput, reservation?: RepairCapacityReservatio
         ...(options?.tools === undefined ? {} : { tools: options.tools }),
         ...(options?.toolChoice === undefined ? {} : { tool_choice: options.toolChoice }),
       }));
-      if (reservation && (tier !== 'ultra' || bytes > AUDIT_REQUEST_BYTES || tokens > AUDIT_OUTPUT_TOKENS)) throw new BudgetExceededError('inferenceCostUsd');
+      const audit = reservation && auditContract(delegate);
+      if (audit && (tier !== 'ultra' || bytes > audit.requestBytes || tokens > audit.maxTokens)) throw new BudgetExceededError('inferenceCostUsd');
       const selected = options?.quotedRoute ?? delegate.modelQuote?.(tier, messages, options);
       const quote = selected === undefined ? undefined : Object.freeze({ ...selected, price: Object.freeze({ ...selected.price }) });
       if (!quote) throw new Error('Model price quote is unavailable');
-      const turn = input.budget.reserveModelTurn(modelReservationUsd(bytes, tokens, quote.price), reservation);
+      const turn = input.budget.reserveModelTurn(modelReservationUsd(audit ? Math.ceil(bytes / audit.bytesPerInputToken) : bytes, tokens, quote.price), reservation);
       const reply = await withinRecoveryDeadline(final?.modelRemaining() ?? input.budget.remainingElapsedTimeSec(reservation), signal,
         (boundedSignal) => delegate.chat(tier, messages, { ...options, maxTokens: tokens, quotedRoute: quote, signal: boundedSignal }));
       if ((reply.usd ?? turn.reservedUsd) > turn.reservedUsd) throw new BudgetExceededError('inferenceCostUsd');
@@ -165,10 +167,14 @@ export function budgetedRecoveryPorts(input: BudgetedPortsInput): { executor: Ex
 }
 
 export function reserveRecoveryAudit(input: BudgetedPortsInput & { policy: RepositoryPolicy; verificationAllowance?: VerificationAllowance }): RecoveryAuditPorts {
-  const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: AUDIT_OUTPUT_TOKENS });
-  if (!quote) throw new Error('Audit model price quote is unavailable');
-  const perTurn = modelReservationUsd(AUDIT_REQUEST_BYTES, AUDIT_OUTPUT_TOKENS, quote.price);
-  const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: perTurn * 2, elapsedTimeSec: input.verificationAllowance ? 0 : 60 });
+  const audit = auditContract(input.llm);
+  // Two requests: one for each approver, or the retry of the single approver in a recorded run.
+  const auditCostUsd = [{}, audit.twoApprovers ? { approver: 'second' as const } : {}].reduce((sum, approver) => {
+    const quote = input.llm.modelQuote?.('ultra', [], { maxTokens: audit.maxTokens, ...approver });
+    if (!quote) throw new Error('Audit model price quote is unavailable');
+    return sum + modelReservationUsd(Math.ceil(audit.requestBytes / audit.bytesPerInputToken), audit.maxTokens, quote.price);
+  }, 0);
+  const reservation = input.budget.reserveCapacity({ modelTurns: 2, sandboxOperations: 1 + input.policy.requiredCommands.length * 2 + (input.policy.verification?.mode === 'disabled' ? 0 : ((input.policy.verification?.contracts.length ?? 0) > 0 ? 6 : 0)), inferenceCostUsd: auditCostUsd, elapsedTimeSec: input.verificationAllowance ? 0 : audit.reservedSec });
   let active = true;
   let phase: FinalVerificationPhase | undefined;
   const allowance = input.verificationAllowance;

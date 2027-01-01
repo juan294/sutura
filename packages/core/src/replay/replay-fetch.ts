@@ -47,7 +47,7 @@ function responseBytes(body: RecordedBody, sequence: number): Uint8Array {
  * recorded reply is the same provider answer to the same prompt, so the two
  * shapes compare as one request. Every other field still compares exactly.
  */
-function comparableRequest(body: unknown): unknown {
+function comparableFormat(body: unknown): unknown {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
   const format = (body as { response_format?: { type?: unknown } }).response_format;
   if (format?.type !== 'json_schema' && format?.type !== 'json_object') return body;
@@ -75,8 +75,8 @@ function assertRequest(
       // Compare non-JSON bodies as text.
     }
   }
-  if (canonicalJson(comparableRequest(expected)) !== canonicalJson(comparableRequest(actual))) {
-    const difference = firstJsonDifference(comparableRequest(expected), comparableRequest(actual));
+  if (canonicalJson(comparableFormat(expected)) !== canonicalJson(comparableFormat(actual))) {
+    const difference = firstJsonDifference(comparableFormat(expected), comparableFormat(actual));
     throw new ReplayMismatchError(
       exchange.sequence,
       difference?.path ?? '$.body',

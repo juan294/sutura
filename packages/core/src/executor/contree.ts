@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { authorizedOperationTimeout } from '../engine/verification-allowance.js';
 
-import { processSucceeded, type ProcessState } from './types.js';
+import { processSucceeded, TIMEOUT_REPORT_GRACE_SEC, type ProcessState } from './types.js';
 
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -44,6 +44,15 @@ const DEFAULT_POLL_INTERVAL_MS = 500;
 const MAX_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_OPERATION_TIMEOUT_MS = 10 * 60 * 1_000;
 const DEFAULT_CANCEL_TIMEOUT_MS = 5_000;
+// A status check only reads, and a repeated image import can at most leave an unused image.
+// Commands, snapshots and uploads are never repeated: a lost answer does not prove that they did not run.
+const MAX_UNAVAILABLE_POLLS = 8;
+const IMPORT_ATTEMPTS = 3;
+const IMPORT_RETRY_DELAY_MS = 2_000;
+const PROVIDER_DATABASE_FAULTS = new Set([
+  "ConTree operation ended with FAILED: IdleInTransactionSessionTimeout('terminating connection due to idle-in-transaction timeout')",
+  "ConTree operation ended with FAILED: ProtocolViolation('server conn crashed?')",
+]);
 const SNAPSHOT_PATH = '/tmp/sutura-snapshot.tar';
 const SNAPSHOT_MANIFEST_PATH = '/tmp/sutura-repository-overlay.manifest';
 const OVERLAY_MEMBERS_PATH = '/tmp/sutura-overlay-chunk.members';
@@ -127,6 +136,8 @@ export interface ContreeExecutorConfig {
   pollIntervalMs?: number;
   operationTimeoutMs?: number;
   cancelTimeoutMs?: number;
+  /** Receives one line for each repeated provider request. */
+  onRetry?: (message: string) => void;
 }
 
 export interface ContreeErrorMetadata {
@@ -208,14 +219,34 @@ export class ContreeExecutor implements Executor {
     return maximum;
   }
 
-  async importImage(ref: string): Promise<ImageId> {
-    const response = await this.request('images/import', {
-      method: 'POST',
-      headers: this.jsonHeaders(),
-      body: JSON.stringify({ registry: { url: registryUrl(ref) } }),
-    });
-    const operation = await this.poll(this.operationLocation(response));
-    return operationImageId(operation);
+  async importImage(ref: string, signal?: AbortSignal): Promise<ImageId> {
+    // One allowance covers every attempt.
+    const deadline = Date.now() + this.operationTimeoutMs;
+    let firstFault: unknown;
+    for (let attempt = 1; ; attempt += 1) {
+      let submitted = false;
+      try {
+        const response = await this.request('images/import', {
+          method: 'POST',
+          headers: this.jsonHeaders(),
+          body: JSON.stringify({ registry: { url: registryUrl(ref) } }),
+        }, Math.max(1, deadline - Date.now()));
+        submitted = true;
+        return operationImageId(await this.poll(this.operationLocation(response), this.operationTimeoutMs, deadline));
+      } catch (error) {
+        // After a gateway timeout (504) the import may still have started.
+        const cause = !submitted && isGatewayUnavailable(error) && error.status !== 504 ? `answered HTTP ${error.status}`
+          : error instanceof ContreeError && PROVIDER_DATABASE_FAULTS.has(error.message) ? 'ended with a provider database fault'
+            : undefined;
+        if (cause === undefined || attempt === IMPORT_ATTEMPTS || Date.now() + IMPORT_RETRY_DELAY_MS >= deadline) {
+          throw isRateLimited(error) ? firstFault ?? error : error;
+        }
+        firstFault ??= error;
+        await delay(IMPORT_RETRY_DELAY_MS);
+        if (signal?.aborted) throw error;
+        this.config.onRetry?.(`ConTree image import ${cause}; attempt ${attempt + 1} of ${IMPORT_ATTEMPTS} follows.`);
+      }
+    }
   }
 
   async snapshot(
@@ -342,7 +373,7 @@ export class ContreeExecutor implements Executor {
     if (timeoutSec > 600 && !opts.verificationPermit) throw new ContreeError('Long operation authority is required');
     const pollTimeoutMs = opts.verificationPermit
       ? authorizedOperationTimeout(opts.verificationPermit, parent, cmd, timeoutSec)
-      : Math.min(this.operationTimeoutMs, timeoutSec * 1000 + 15_000);
+      : Math.min(this.operationTimeoutMs, (timeoutSec + TIMEOUT_REPORT_GRACE_SEC) * 1000);
     const body: SpawnBody = {
       image: parent,
       command: cmd,
@@ -463,22 +494,35 @@ export class ContreeExecutor implements Executor {
     const operationUrl = this.resolveOperationLocation(location);
     const deadline = Math.min(Date.now() + timeoutMs, operationDeadline ?? Infinity);
     let pollIntervalMs = this.pollIntervalMs;
+    let unavailablePolls = 0;
+    let gatewayFault: unknown;
 
     try {
       while (Date.now() < deadline) {
         const remainingMs = Math.max(1, deadline - Date.now());
-        const operation = await this.requestJson<OperationResponse>(
-          operationUrl,
-          {
-            method: 'GET',
-            headers: this.headers(),
-          },
-          remainingMs,
-        );
+        let operation: OperationResponse | undefined;
+        try {
+          operation = await this.requestJson<OperationResponse>(
+            operationUrl,
+            {
+              method: 'GET',
+              headers: this.headers(),
+            },
+            remainingMs,
+          );
+          unavailablePolls = 0;
+          gatewayFault = undefined;
+        } catch (error) {
+          if (!isGatewayUnavailable(error) || ++unavailablePolls > MAX_UNAVAILABLE_POLLS) {
+            throw isRateLimited(error) ? gatewayFault ?? error : error;
+          }
+          gatewayFault ??= error;
+          this.config.onRetry?.(`ConTree status check answered HTTP ${error.status}; checking again.`);
+        }
 
         if (operationDeadline !== undefined && Date.now() >= deadline) break;
-        if (operation.status === 'SUCCESS') return operation;
-        if (operation.status === 'FAILED' || operation.status === 'CANCELLED') {
+        if (operation?.status === 'SUCCESS') return operation;
+        if (operation?.status === 'FAILED' || operation?.status === 'CANCELLED') {
           const detail =
             typeof operation.error === 'string' && operation.error
               ? `: ${operation.error}`
@@ -648,6 +692,16 @@ class RequestTimeoutError extends Error {
     super(`request timed out after ${timeoutMs}ms`);
     this.name = 'RequestTimeoutError';
   }
+}
+
+/** The gateway in front of ConTree answered, not ConTree itself. */
+function isGatewayUnavailable(error: unknown): error is ContreeError {
+  return error instanceof ContreeError && (error.status === 502 || error.status === 503 || error.status === 504);
+}
+
+/** The Action accepts a rate limit as an advisory stop, so it must not replace an earlier fault. */
+function isRateLimited(error: unknown): boolean {
+  return error instanceof ContreeError && error.status === 429;
 }
 
 function ensureTrailingSlash(value: string): string {
